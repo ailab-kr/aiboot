@@ -30,8 +30,9 @@ def main() -> int:
     here = Path(__file__).resolve().parent
     logdir = tempfile.mkdtemp(prefix="aiboot-")
     text = (here / "aiboot.llama-server.plist.template").read_text()
-    for key, value in (("@SERVER@", os.path.abspath(a.server)),
-                       ("@MODEL@", os.path.abspath(a.model)), ("@LOGDIR@", logdir)):
+    for key, value in (("@SERVER@", os.path.abspath(a.server)), ("@MODEL@", os.path.abspath(a.model)),
+                       ("@LOGDIR@", logdir), ("@PORT@", "18080"), ("@CTX@", "8192"),
+                       ("@ALIAS@", Path(a.model).stem)):
         text = text.replace(key, value)
     plist = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
     domain = f"gui/{os.getuid()}"
