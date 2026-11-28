@@ -8,11 +8,11 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"; source "$HERE/../common/nvidia_parts.sh"
 cd "$WORK"; R=$WORK/root_uni; KV=$UBUNTU_KERNEL; LIB=$NV_LIB
-rm -rf "$R"; mkdir -p "$R"/{bin,proc,sys,dev,tmp,etc,$LIB,usr/share/vulkan/icd.d,lib/modules/$KV}
+rm -rf "$R"; mkdir -p "$R"/{bin,sbin,proc,sys,dev,tmp,run,etc,models,var/log,usr/bin,usr/sbin,$LIB,usr/share/vulkan/icd.d,lib/modules/$KV}
 cp base/usr/bin/busybox "$R/bin/"
-for a in sh mount ip cat echo sleep ls free dmesg insmod grep cut tr head; do ln -sf busybox "$R/bin/$a"; done
+ln -sf busybox "$R/bin/sh"   # init runs `busybox --install -s /bin` for the other applets
 # NVIDIA: kernel parts + Vulkan ICD; OpenCuda engine only on request
-nvidia_kernel_parts "lib/modules/$KV/nv"
+nvidia_kernel_parts lib/modules/nv
 nvidia_vulkan_parts
 if [ "${AIBOOT_NV_OPENCUDA:-0}" = 1 ]; then nvidia_cuda_parts; cp llama-server-cuda "$R/bin/llama-server-cuda"; fi
 # AMD / Intel kernel modules with their dependency chains, in load order
@@ -39,9 +39,10 @@ for b in "$R"/bin/llama-server-* "$R"/$LIB/*.so*; do
     [ -e "$R$lib" ] || { mkdir -p "$R$(dirname "$lib")"; cp -L "$lib" "$R$lib"; }
   done
 done
-cp models/model.gguf "$R/model.gguf"
-cp "$HERE/init" "$R/init"; chmod +x "$R/init"
-du -sh "$R"/lib/modules "$R"/lib/firmware "$R"/usr/lib "$R"/bin "$R"/model.gguf
+MODEL=models/$(basename "$MODEL_URL"); cp "$MODEL" "$R/models/"
+cp "$HERE/../common/init" "$R/init"; chmod +x "$R/init"
+install -m 0755 "$HERE/../../tools/collect.sh" "$R/usr/bin/collect.sh"
+du -sh "$R"/lib/modules "$R"/lib/firmware "$R"/usr/lib "$R"/bin "$R"/models
 echo "module chains: amdgpu $(wc -l < "$R/etc/amdgpu.order"), xe $(wc -l < "$R/etc/xe.order"), i915 $(wc -l < "$R/etc/i915.order")"
 ( cd "$R" && find . | cpio -o -H newc 2>/dev/null | zstd -3 -T0 -q -f -o "$WORK/initrd_uni.zst" )
 ls -l "$WORK/initrd_uni.zst"

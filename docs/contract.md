@@ -75,6 +75,7 @@ gathers.
 | `aictx=<tokens>` | context size (default 4096) |
 | `aicollect=1` | after `/health` answers (or 60 s), run `collect.sh` once and print its report on the console between `[aiboot] collect begin` and `[aiboot] collect end` |
 | `aishell=1` | a root shell on the first console, for diagnosis (section 2) |
+| `aigpu=nvidia\|amd\|intel\|none` | test hook (RAM-boot images): take that vendor's path whatever the PCI bus shows, so that QEMU can exercise the NVIDIA and Intel paths |
 
 ## 5. Model
 
@@ -82,21 +83,22 @@ gathers.
   mounted read-only at `/models`; a partition wins.
 - No model is part of this repository or of anything it publishes.
 
-## 6. Where today's targets differ (2026-11-28, after pull request 8)
+## 6. Where today's targets differ (2026-11-28, after pull request 10)
 
 | Item | AMD Buildroot | NVIDIA / unified | macOS |
 |---|---|---|---|
 | Port 8080 | yes | yes | chosen at install (default 8080) |
-| Model id is a short name | yes (`--alias`) | not checked | yes (`--alias`) |
-| Log prefix `[aiboot]` | yes, all six stages in `key=value`, plus `llama` and `ready` lines | `[init]`, three stages | not applicable |
-| DHCP | yes in QEMU (udhcpc on eth0; r8169 and igc drivers only), not checked on a machine | no: fixed QEMU address | not applicable |
-| Server output kept | `/var/log/llama-server.log`; device and offload lines copied to the console | on the console | `~/Library/Logs/aiboot` |
-| Shell | `root` without a password on the serial console; on the screen only with `aishell=1` | none | not applicable |
+| Model id is a short name | yes (`--alias`) | yes (`--alias`) | yes (`--alias`) |
+| Log prefix `[aiboot]` | yes, all six stages in `key=value`, plus `llama` and `ready` lines | yes, all six stages, plus `llama` and `ready` lines (`images/common/init`) | not applicable |
+| DHCP | yes in QEMU (udhcpc on eth0; r8169 and igc drivers only), not checked on a machine | yes in QEMU (busybox udhcpc on eth0), not checked on a machine | not applicable |
+| Server output kept | `/var/log/llama-server.log`; device and offload lines copied to the console | `/var/log/llama-server.log`; device and offload lines copied to the console | `~/Library/Logs/aiboot` |
+| Shell | `root` without a password on the serial console; on the screen only with `aishell=1` | none; on the screen only with `aishell=1` | not applicable |
 | `aiforce=lvp` | no | unified only | not applicable |
 | `aiengine=opencuda` | not applicable | yes, in a build made with the OpenCuda option | not applicable |
-| `aiforce=cpu`, `aikey=`, `aictx=`, `aicollect=`, `aishell=` | yes, in QEMU; key from `/models/aikey` first | no | not applicable |
-| Tools for `collect.sh` | BusyBox with all applets | a few applets only: several sections come out empty | not applicable |
-| Context size | 4096 | 2048 | chosen at install (default 8192) |
-| Model location | `/models/*.gguf`, partition wins | `/model.gguf` in the initramfs | a path given at install |
+| `aiforce=cpu`, `aikey=`, `aictx=`, `aicollect=`, `aishell=` | yes, in QEMU; key from `/models/aikey` first | yes, in QEMU; key from `/models/aikey` first | not applicable |
+| `aigpu=` test hook | no | yes | not applicable |
+| Tools for `collect.sh` | BusyBox with all applets | all BusyBox applets (`busybox --install` at boot) | not applicable |
+| Context size | 4096 | 4096 | chosen at install (default 8192) |
+| Model location | `/models/*.gguf`, partition wins | `/models/*.gguf` in the initramfs, partition wins | a path given at install |
 
 "Not checked" means nobody looked, not that it fails.
