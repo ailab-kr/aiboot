@@ -10,20 +10,32 @@
 # (collect.sh report on the console), aishell=1 (see /usr/libexec/aishell).
 # The key itself is never printed.
 #
-# Model: the first *.gguf in /models, either packed into the initramfs or on
-# the first of the partitions below, mounted read-only over /models (a
-# partition wins).
+# Model: the first *.gguf in /models, packed into the initramfs or on a
+# partition that holds one (a partition wins; USB disks are waited for).
 LOG=/var/log/llama-server.log
 PORT=8080
 
 say() { echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s $*" > /dev/console; }
 
-arg() {  # value of kernel argument $1, empty when absent
-  for w in $(cat /proc/cmdline); do
+# Settings: kernel arguments first, then the words of aiboot.txt on the stick's FAT partition (the EFI file takes
+# no arguments; the file can be edited on any OS). Example line: aicollect=1 aictx=8192
+SETTINGS=
+arg() {  # value of setting $1, empty when absent
+  for w in $(cat /proc/cmdline) $SETTINGS; do
     case "$w" in "$1="*) echo "${w#*=}"; return ;; esac
   done
 }
-
+load_settings() {  # first FAT partition with an aiboot.txt -> $SETTINGS, $SDEV (sets globals: no subshell)
+  mkdir -p /mnt/esp
+  for d in /dev/sd[a-z][0-9]* /dev/vd[a-z][0-9]* /dev/nvme[0-9]n[0-9]p[0-9]* /dev/sd[a-z] /dev/vd[a-z]; do
+    [ -b "$d" ] || continue
+    mount -t vfat -o ro "$d" /mnt/esp 2>/dev/null || continue
+    if [ -f /mnt/esp/aiboot.txt ]; then
+      SETTINGS=$(sed 's/#.*//' /mnt/esp/aiboot.txt | tr '\r\n' '  '); umount /mnt/esp; SDEV=$d; return
+    fi
+    umount /mnt/esp
+  done
+}
 gpu_stage() {
   vendor=none id=
   for d in /sys/bus/pci/devices/*; do
@@ -52,9 +64,29 @@ driver_stage() {
 }
 
 net_stage() {
-  # S40network has run udhcpc on eth0 (BR2_SYSTEM_DHCP) before this script.
-  ip=$(ip -4 addr show eth0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
-  say "net ip=${ip:-none} dhcp=$([ -n "$ip" ] && echo ok || echo fail)"
+  # S40network has run udhcpc on eth0 (BR2_SYSTEM_DHCP). A PC can have several ports (the mini PC has two):
+  # without an address on eth0, try the other wired interfaces.
+  # A wired link needs 1-4 s to come up, so S40network's first try often has no lease yet and continues in the
+  # background on eth0. Start a background client on the other ports too, then wait (up to 8 s) for any address.
+  IFS_ALL=$(ls /sys/class/net | grep -vx lo)
+  addr_of() { ip -4 addr show "$1" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1; }
+  for i in $IFS_ALL; do
+    [ "$i" = eth0 ] && continue
+    ip link set "$i" up 2>/dev/null; udhcpc -i "$i" -b -q -t 8 -T 1 >/dev/null 2>&1
+  done
+  ip= ifc= n=0
+  while [ $n -lt 80 ]; do
+    for i in $IFS_ALL; do a=$(addr_of "$i"); [ -n "$a" ] && { ip=$a ifc=$i; break 2; }; done
+    sleep 0.1; n=$((n + 1))
+  done
+  link=$(for i in $IFS_ALL; do [ "$(cat /sys/class/net/$i/carrier 2>/dev/null)" = 1 ] && echo "$i"; done | tr '\n' ',' | sed 's/,$//')
+  say "net ip=${ip:-none} dhcp=$([ -n "$ip" ] && echo ok || echo fail)${ifc:+ if=$ifc} ifaces=$(echo $IFS_ALL | tr ' ' ',') link=$link"
+}
+
+usb_pending() {  # a USB mass-storage interface without a disk yet
+  for f in /sys/bus/usb/devices/*/bInterfaceClass; do
+    [ "$(cat "$f" 2>/dev/null)" = 08 ] && ! ls /sys/block | grep -q '^sd' && return 0
+  done; return 1
 }
 
 start() {
@@ -63,14 +95,34 @@ start() {
   driver_stage
   net_stage
 
-  from=initramfs
-  for d in /dev/vda2 /dev/vda /dev/sda2 /dev/nvme0n1p2 /dev/sdb2; do
-    [ -b "$d" ] && mount -o ro "$d" /models 2>/dev/null && { from=disk; break; }
+  # A partition holding a *.gguf wins over a model packed into the initramfs. USB sticks show up a few seconds
+  # after boot: while a USB mass-storage interface has no disk yet, wait (up to 15 s); otherwise look for 1 s.
+  # Partitions without a .gguf (for example the Windows disk of the same PC) are mounted read-only and released.
+  from=initramfs DEV=
+  mkdir -p /mnt/probe
+  scan_disks() {
+    for d in /dev/vd[a-z] /dev/vd[a-z][0-9]* /dev/sd[a-z] /dev/sd[a-z][0-9]* /dev/nvme[0-9]n[0-9] /dev/nvme[0-9]n[0-9]p[0-9]*; do
+      [ -b "$d" ] || continue
+      if mount -o ro "$d" /mnt/probe 2>/dev/null; then
+        if ls /mnt/probe/*.gguf >/dev/null 2>&1; then umount /mnt/probe; mount -o ro "$d" /models; from=disk DEV=$d; return 0; fi
+        umount /mnt/probe
+      fi
+    done; return 1
+  }
+  n=0
+  until scan_disks; do
+    [ $n -ge 150 ] && break
+    # no USB disk pending any more: one last look 0.5 s later (a disk that just appeared, its partitions)
+    if [ $n -ge 10 ] && ! usb_pending; then sleep 0.5; scan_disks; break; fi
+    sleep 0.1; n=$((n + 1))
   done
   M=$(ls /models/*.gguf 2>/dev/null | head -1)
   [ -z "$M" ] && { say "model file=none"; exit 1; }
+  SDEV=; load_settings
+  [ -n "$SDEV" ] && say "settings file=aiboot.txt dev=$SDEV words=$(echo $SETTINGS | wc -w)"
+  (umask 077; echo "$SETTINGS" > /run/aiboot.args)   # for /usr/libexec/aishell; may hold a key, so 0600
   name=$(basename "$M" .gguf)
-  say "model file=$(basename "$M") from=$from"
+  say "model file=$(basename "$M") from=$from${DEV:+ dev=$DEV}"
 
   # -lv 4: newer llama.cpp prints the device list and the model buffer placement only at this verbosity
   set -- -m "$M" --alias "$name" --host 0.0.0.0 --port "$PORT" -lv 4 -c "$(arg aictx | grep -E '^[0-9]+$' || echo 4096)"
@@ -102,7 +154,7 @@ start() {
     done
     echo > /dev/console   # the serial getty's "login:" prompt has no newline
     grep -aE 'common_param:   - |model buffer size|ggml_vulkan: [0-9]+ =|ggml_vulkan: Found|no usable GPU|no devices found|offloaded [0-9]+/[0-9]+ layers|using device|error|failed' "$LOG" \
-      | head -12 | while IFS= read -r l; do say "llama $l"; done
+      | grep -vE 'buffer size = +0\.[0-9]+ MiB' | head -12 | while IFS= read -r l; do say "llama $l"; done
     say "ready $(healthy && echo ok=1 || echo ok=0) after=${n}s"
     if [ "$(arg aicollect)" = 1 ]; then
       say "collect begin"

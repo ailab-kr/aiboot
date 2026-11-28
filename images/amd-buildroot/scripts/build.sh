@@ -36,8 +36,10 @@ fi
 # switch between split and efi it says "Rebuilding kernel with initramfs" but keeps the old (empty) path, and the
 # EFI file comes out without the rootfs. Reconfigure the kernel whenever the form changes.
 LAST=$(cat "$BR_OUT/.aiboot-form" 2>/dev/null || true)
-if [ -d "$BR_OUT/build" ] && ls -d "$BR_OUT"/build/linux-[0-9]* >/dev/null 2>&1 && [ "$LAST" != "$MODE" ]; then
-  echo "build.sh: form changed (${LAST:-unknown} -> $MODE): reconfiguring the kernel"
+# The same when kernel.fragment changed since the last build (Buildroot does not track fragment edits).
+if [ -d "$BR_OUT/build" ] && ls -d "$BR_OUT"/build/linux-[0-9]* >/dev/null 2>&1 &&
+   { [ "$LAST" != "$MODE" ] || [ "$EXT/kernel.fragment" -nt "$BR_OUT/.aiboot-form" ]; }; then
+  echo "build.sh: form (${LAST:-unknown} -> $MODE) or kernel.fragment changed: reconfiguring the kernel"
   make -C "$BR_SRC" O="$BR_OUT" linux-reconfigure BR2_JLEVEL="${AIBOOT_JOBS:-2}" >/dev/null
 fi
 # Parallel jobs: llama.cpp's Vulkan shader sources need well over 1 GB of RAM per compiler process. With

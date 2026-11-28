@@ -10,7 +10,8 @@ if [ -d "$FW" ]; then
   find "$FW" -type f ! \( -name 'gc_11_0_1*' -o -name 'psp_13_0_4*' -o -name 'dcn_3_1_4*' \
       -o -name 'sdma_6_0_1*' -o -name 'vcn_4_0_2*' \) -delete
 fi
-find "$T/lib/firmware" -mindepth 1 -maxdepth 1 ! -name amdgpu -exec rm -rf {} + 2>/dev/null
+# keep rtl_nic too: the mini PC's wired ports are Realtek 2.5GbE (r8169 driver)
+find "$T/lib/firmware" -mindepth 1 -maxdepth 1 ! -name amdgpu ! -name rtl_nic -exec rm -rf {} + 2>/dev/null
 rm -rf "$T/usr/include" "$T/usr/share/man" "$T/usr/share/doc"
 mkdir -p "$T/models"
 
