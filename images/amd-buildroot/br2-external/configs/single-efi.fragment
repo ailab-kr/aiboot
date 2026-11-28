@@ -1,0 +1,3 @@
+# Appended to aiboot_amd_defconfig by scripts/build.sh --efi:
+# embed the rootfs in the kernel so bzImage alone is a bootable EFI file.
+BR2_TARGET_ROOTFS_INITRAMFS=y

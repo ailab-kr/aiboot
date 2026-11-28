@@ -40,7 +40,7 @@ Measurements and their conditions: [docs/results/2026-11-28.md](docs/results/202
 
 | Path | Content |
 |---|---|
-| `images/amd-buildroot/` | Buildroot external tree for the AMD image (to be imported) |
+| `images/amd-buildroot/` | Buildroot external tree and build/boot scripts for the AMD image |
 | `images/nvidia/` | NVIDIA image scripts (to be imported) |
 | `images/unified/` | image that selects the GPU path at boot (to be imported) |
 | `hosts/macos/` | launchd agent template and timing script |

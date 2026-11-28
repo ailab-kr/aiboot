@@ -8,7 +8,7 @@ the CPU. It is where this project started. No llm.asm source is copied here.
 
 - Sizes match the README: inference binary 14,712 B, OS kernel 24,252 B,
   model file 643,469,504 B.
-- It boots and chats: 72.8 ms boot under KVM on the mini PC; about 0.1 s
+- It boots and chats: 72.8 ms boot under KVM (nested in WSL2) on the mini PC; about 0.1 s
   under emulation on an Apple M3 (speed under emulation is not meaningful).
 - Generation speed against llama.cpp on the CPU, same model:
 
@@ -25,7 +25,10 @@ with one thread.
 - Prompts longer than 8,192 bytes are cut without a warning
   (`shared/tokenizer.asm`).
 - The tokenizer differs from the reference on runs of spaces (4 of 12 test
-  sentences): BPE runs without the regular-expression pre-split.
+  sentences on the workstation; 2 of 9 against llama.cpp on the mini PC,
+  indented code and repeated spaces): BPE runs without the
+  regular-expression pre-split. Korean, English, Russian, Japanese, numbers
+  and contractions matched.
 - Long prompts are slow: about 79–110 tok/s prefill against about 470–530
   for llama.cpp on the same machine (roughly 6×; lengths were 1,345 against
   1,500 tokens, so the factor is approximate).

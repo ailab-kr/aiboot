@@ -1,0 +1,45 @@
+#!/bin/bash
+# Make the disk images used by boot-qemu.sh:
+#   model.img        raw ext4 holding the model (for the "split" boot)
+#   model-cpio.zst   rootfs.cpio.zst with the model appended as an uncompressed cpio ("inram")
+#   efi-disk.img     GPT: p1 ESP with EFI/BOOT/BOOTX64.EFI, p2 ext4 with the model ("efi";
+#                    needs a bzImage from `build.sh --efi`)
+# Needs: e2fsprogs (mkfs.ext4 -d), cpio, gdisk, mtools, dosfstools.
+set -eu
+. "$(dirname "$0")/common.sh"
+[ -s "$MODEL" ] || { echo "run scripts/fetch.sh first" >&2; exit 1; }
+I=$BR_OUT/images; D=$AIBOOT_WORK/disks; mkdir -p "$D"; cd "$D"
+S=$(mktemp -d); trap 'rm -rf "$S"' EXIT
+mkdir -p "$S/m"; ln -f "$MODEL" "$S/m/" 2>/dev/null || cp "$MODEL" "$S/m/"
+MB=$(( $(stat -c %s "$MODEL") / 1048576 + 64 ))
+
+case "${1:-all}" in all|split)
+  rm -f model.img; truncate -s ${MB}M model.img; mkfs.ext4 -q -d "$S/m" model.img
+  ls -l model.img ;;
+esac
+
+case "${1:-all}" in all|inram)
+  if [ -s "$I/rootfs.cpio.zst" ]; then
+    mkdir -p "$S/r/models"; ln "$S/m/"* "$S/r/models/"
+    (cd "$S/r" && find . | cpio -o -H newc --quiet) > "$S/model.cpio"
+    # The kernel only accepts an uncompressed cpio that starts on a 4-byte
+    # boundary after a compressed one; it skips zero padding between them.
+    Z=$(stat -c %s "$I/rootfs.cpio.zst")
+    { cat "$I/rootfs.cpio.zst"; head -c $(( (512 - Z % 512) % 512 )) /dev/zero; cat "$S/model.cpio"; } > model-cpio.zst
+    ls -l model-cpio.zst
+  fi ;;
+esac
+
+case "${1:-}" in efi)
+  rm -f efi-disk.img; truncate -s $(( MB + 80 ))M efi-disk.img
+  sgdisk -o -n 1:2048:+64M -t 1:ef00 -c 1:ESP -n 2:0:0 -t 2:8300 -c 2:models efi-disk.img >/dev/null
+  mkfs.vfat -F 32 -n AIBOOT -C "$S/esp.img" 65536 >/dev/null
+  mmd -i "$S/esp.img" ::/EFI ::/EFI/BOOT
+  mcopy -i "$S/esp.img" "$I/bzImage" ::/EFI/BOOT/BOOTX64.EFI
+  dd if="$S/esp.img" of=efi-disk.img bs=512 seek=2048 conv=notrunc status=none
+  P=$(sgdisk -i 2 efi-disk.img | awk '/First sector/{print $3}')
+  L=$(sgdisk -i 2 efi-disk.img | awk '/Last sector/{print $3}')
+  truncate -s $(( (L - P + 1) * 512 )) "$S/p2.img"; mkfs.ext4 -q -d "$S/m" "$S/p2.img"
+  dd if="$S/p2.img" of=efi-disk.img bs=512 seek="$P" conv=notrunc status=none
+  ls -l efi-disk.img; sgdisk -p efi-disk.img | tail -3 ;;
+esac
