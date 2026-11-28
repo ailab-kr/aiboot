@@ -20,8 +20,11 @@ python3 -I "$HERE/../../tools/smoke.py" --url "http://127.0.0.1:$PORT" --wait "$
   ${KEY:+--api-key "$KEY"} --json
 rc=$?
 # give init time to print its "ready" line (and the collect report with aicollect=1) before QEMU is stopped
-want='\[aiboot\] [0-9.]+s ready'; case " $EXTRA " in *" aicollect=1 "*) want='\[aiboot\] [0-9.]+s collect end' ;; esac
-for _ in $(seq 1 30); do grep -aqE "$want" "$LOG" && break; sleep 1; done
+# (aicollect=1 can also come from aiboot.txt, so wait for "collect end" whenever "collect begin" appeared)
+for _ in $(seq 1 30); do
+  grep -aqE '\[aiboot\] [0-9.]+s ready' "$LOG" && { ! grep -aq 'collect begin' "$LOG" || grep -aq 'collect end' "$LOG"; } && break
+  sleep 1
+done
 grep -a '\[aiboot\]' "$LOG" | sed 's/^.*\(\[aiboot\]\)/\1/' | head -20
 kill $QP 2>/dev/null; sleep 1; kill -9 $QP 2>/dev/null || true
 exit $rc
