@@ -1,0 +1,23 @@
+# Never commit model weights, vendor drivers or firmware, or built images.
+*.gguf
+*.safetensors
+*.asmbin
+*.bin
+*.iso
+*.img
+*.efi
+*.ko
+*.zst
+*.cpio
+*.cpio.*
+vmlinuz*
+bzImage*
+initrd*
+initramfs*
+firmware/
+models/
+build/
+output/
+dl/
+*.log
+.DS_Store

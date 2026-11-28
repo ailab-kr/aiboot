@@ -1,0 +1,13 @@
+aiboot
+Copyright 2026 The aiboot Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+experiments/llm-asm refers to llm.asm by Alexey Fateev
+(https://github.com/alesha-pro/llm.asm, MIT License). No llm.asm source is
+copied into this repository; anything added from it later keeps its MIT
+notice.
+
+This repository contains no model weights, no vendor GPU drivers and no
+firmware. The build scripts fetch them from their publishers; their own
+licences apply.
