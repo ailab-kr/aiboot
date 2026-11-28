@@ -8,5 +8,6 @@ BR_OUT=$AIBOOT_WORK/output
 EXT=$HERE/br2-external
 MODEL_URL=${MODEL_URL:-https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf}
 MODEL_SHA256=${MODEL_SHA256:-9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031}
-MODEL=$AIBOOT_WORK/models/$(basename "$MODEL_URL")
+# AIBOOT_MODEL: use this .gguf (any path) instead of downloading MODEL_URL
+MODEL=${AIBOOT_MODEL:-$AIBOOT_WORK/models/$(basename "$MODEL_URL")}
 mkdir -p "$AIBOOT_WORK"
