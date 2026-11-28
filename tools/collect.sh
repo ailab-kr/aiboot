@@ -9,6 +9,10 @@
 # console. Run once inside the AMD Buildroot image in QEMU (BusyBox sh, no
 # GPU); not yet on a machine, and not in the NVIDIA or unified image.
 sec() { printf '\n== %s\n' "$1"; }
+# The report goes to the console and into photos: never show the API key.
+# It can be in the kernel arguments (aikey=...) and in llama-server's own
+# arguments (--api-key <key>); a key file's path is not a secret.
+redact() { sed -e 's/aikey=[^ ]*/aikey=<hidden>/g' -e 's/--api-key  *[^ ]*/--api-key <hidden>/g'; }
 
 sec "time"
 date 2>/dev/null
@@ -16,7 +20,7 @@ printf 'uptime_seconds: %s\n' "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
 
 sec "kernel"
 uname -a
-printf 'cmdline: %s\n' "$(cat /proc/cmdline 2>/dev/null)"
+printf 'cmdline: %s\n' "$(redact < /proc/cmdline 2>/dev/null)"
 
 sec "cpu and memory"
 grep -m1 'model name' /proc/cpuinfo 2>/dev/null
@@ -51,7 +55,7 @@ dmesg 2>/dev/null | grep -iE 'nvrm|nvidia|amdgpu|\[drm\]|i915|xe [0-9a-f]{4}:|di
 sec "server process"
 for p in /proc/[0-9]*; do
   [ -r "$p/cmdline" ] || continue
-  c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)
+  c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | redact)
   case "$c" in *llama-server*) printf 'pid=%s %s\n' "$(basename "$p")" "$c"
     grep -E '^(VmRSS|VmHWM):' "$p/status" 2>/dev/null ;; esac
 done
@@ -61,6 +65,6 @@ for f in "$@"; do
   [ -r "$f" ] || { echo "cannot read $f"; continue; }
   echo "-- $f"
   grep -aE '^\[(aiboot|init)\]' "$f" | head -20
-  grep -aiE 'offloaded [0-9]+/[0-9]+ layers|ggml_vulkan|vulkan[0-9]|CUDA[0-9]|found [0-9]+ .*devices|no devices found|using device|load_backend|error|failed' "$f" | head -40
+  grep -aiE 'offloaded [0-9]+/[0-9]+ layers|ggml_vulkan|vulkan[0-9]|CUDA[0-9]|found [0-9]+ .*devices|no devices found|no usable GPU|using device|load_backend|error|failed' "$f" | redact | head -40
 done
 exit 0

@@ -27,15 +27,20 @@ implemented yet: section 6 lists where today's targets differ.
   the image (kernel argument `aikey=`, passed to `llama-server --api-key`),
   an image belongs on a trusted network only. On a machine outside the lab
   a key is the expected setting, not an extra.
-- The key never appears in the boot log. A key given as a kernel argument
-  stays readable in `/proc/cmdline` by anyone with a shell on the machine; a
-  file next to the model (`/models/aikey`) is the alternative to settle on.
+- The key comes from the file `/models/aikey` when it exists, else from the
+  kernel argument `aikey=` (decided 2026-11-28). The file is the way to use
+  on a machine: a key given as a kernel argument stays readable in
+  `/proc/cmdline` and in the server's own arguments by anyone with a shell.
+- The key never appears in the boot log, and `tools/collect.sh` hides it in
+  the kernel arguments and in the server's arguments it reports.
 - No shell by default. Today the AMD image logs `root` in on the serial
   console without a password (Buildroot's default) and has no shell on the
   screen; the unified and NVIDIA images have none at all. Evidence of a boot
-  is gathered without a shell (`aicollect=1`, section 4). Open: whether a
-  diagnosis shell is a kernel argument (`aishell=1`) or only a test build
-  option; either way it is a root shell for whoever stands at the console.
+  is gathered without a shell (`aicollect=1`, section 4). A shell on the
+  screen opens only with the kernel argument `aishell=1` (decided
+  2026-11-28); it is a root shell for whoever stands at the console, so it
+  is for diagnosis, not for a machine in use. The password-less serial login
+  of the AMD image is still to be closed.
 - The macOS service listens on 127.0.0.1 only.
 - An image gets its address by DHCP on the first wired interface.
 
@@ -66,10 +71,10 @@ gathers.
 | `aiforce=lvp` | use the software Vulkan driver (test hook) |
 | `aiforce=cpu` | CPU inference (no layers on the GPU); a driver built into the kernel may still load |
 | `aiengine=opencuda` | on NVIDIA, the server built with OpenCuda instead of Vulkan |
-| `aikey=<key>` | require this API key |
+| `aikey=<key>` | require this API key; used only when `/models/aikey` does not exist |
 | `aictx=<tokens>` | context size (default 4096) |
 | `aicollect=1` | after `/health` answers (or 60 s), run `collect.sh` once and print its report on the console between `[aiboot] collect begin` and `[aiboot] collect end` |
-| `aishell=1` | a root shell on the first console, for diagnosis (open, see section 2) |
+| `aishell=1` | a root shell on the first console, for diagnosis (section 2) |
 
 ## 5. Model
 
