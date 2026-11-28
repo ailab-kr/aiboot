@@ -44,7 +44,10 @@ Measurements and their conditions: [docs/results/2026-11-28.md](docs/results/202
 | `images/common/` | pinned versions, base fetch, QEMU boot and ISO scripts shared by the two images below |
 | `images/nvidia/` | NVIDIA image: driver fetch, llama-server built with OpenCuda, initramfs |
 | `images/unified/` | image that selects the GPU path at boot: AMD / Intel parts, Vulkan llama-server, initramfs |
-| `hosts/macos/` | launchd agent template and timing script |
+| `hosts/macos/` | install / status / uninstall of the launchd agent, timing script |
+| `tools/` | `smoke.py`: one check for every target; `collect.sh`: evidence of one boot (draft) |
+| `docs/contract.md` | what every target provides (API, port, boot log, kernel arguments) |
+| `docs/hardware-boot-checklist.ko.md` | the steps and evidence for the first boot on a machine (Korean) |
 | `experiments/llm-asm/` | notes on booting an LLM with no operating system |
 | `docs/results/` | dated measurements |
 

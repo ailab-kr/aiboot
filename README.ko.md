@@ -43,7 +43,10 @@ launchd 사용자 에이전트로 제공합니다(`hosts/macos`).
 | `images/common/` | 아래 두 이미지가 함께 쓰는 버전 고정, 기본 부품 받기, QEMU 부팅, ISO 스크립트 |
 | `images/nvidia/` | NVIDIA 이미지: 드라이버 받기, OpenCuda로 빌드한 llama-server, initramfs |
 | `images/unified/` | 부팅 때 GPU 경로를 고르는 이미지: AMD·Intel 부품, Vulkan llama-server, initramfs |
-| `hosts/macos/` | launchd 에이전트 틀과 시간 측정 스크립트 |
+| `hosts/macos/` | launchd 에이전트 설치·상태·해제, 시간 측정 스크립트 |
+| `tools/` | `smoke.py`: 모든 대상에 쓰는 점검 하나, `collect.sh`: 부팅 한 번의 증거 모으기(초안) |
+| `docs/contract.md` | 모든 대상이 지키는 것(API, 포트, 부팅 로그, 커널 인자) |
+| `docs/hardware-boot-checklist.ko.md` | 실물 PC 첫 부팅의 순서와 남길 증거 |
 | `experiments/llm-asm/` | 운영체제 없이 LLM을 부팅하는 실험 메모 |
 | `docs/results/` | 날짜별 측정 기록 |
 
