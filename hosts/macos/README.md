@@ -21,5 +21,6 @@ Qwen3-0.6B Q8_0:
   memory with them has not been measured.
 
 OpenCuda on macOS: llama.cpp builds and runs through OpenCuda's CPU path
-(0.27 tok/s generation). There is no Metal target yet; see
-`docs/results/2026-11-28.md`.
+(0.27 tok/s generation). There is no Metal target yet. A second route
+(Metal code from LLVM IR) compiles 603 of llama.cpp's kernels but has not
+run any; see `docs/results/2026-11-28.md`.
