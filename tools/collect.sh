@@ -6,7 +6,8 @@
 # Runs inside a booted image (busybox sh is enough) or on any Linux host.
 # It only reads: /proc, /sys, the files named on the command line. Give it
 # the file llama-server writes to, when its output does not go to the
-# console. DRAFT: written from the init scripts, not yet run inside an image.
+# console. Run once inside the AMD Buildroot image in QEMU (BusyBox sh, no
+# GPU); not yet on a machine, and not in the NVIDIA or unified image.
 sec() { printf '\n== %s\n' "$1"; }
 
 sec "time"
@@ -32,7 +33,11 @@ for d in /sys/bus/pci/devices/*; do
 done
 
 sec "gpu kernel modules"
-grep -E '^(nvidia|nvidia_uvm|amdgpu|xe|i915|drm|ttm|gpu_sched) ' /proc/modules 2>/dev/null || echo "none of nvidia, amdgpu, xe, i915 loaded (or built into the kernel)"
+grep -E '^(nvidia|nvidia_uvm|amdgpu|xe|i915|drm|ttm|gpu_sched) ' /proc/modules 2>/dev/null || echo "no gpu module in /proc/modules"
+# a driver built into the kernel is not in /proc/modules but has a /sys/module entry
+for m in nvidia nvidia_uvm amdgpu xe i915; do
+  [ -d "/sys/module/$m" ] && echo "present: $m (loaded or built in)"
+done
 ls /dev/dri 2>/dev/null | sed 's/^/dri: /'
 ls /dev/nvidia* 2>/dev/null | sed 's/^/dev: /'
 
@@ -41,7 +46,7 @@ ls /usr/share/vulkan/icd.d /etc/vulkan/icd.d 2>/dev/null
 printf 'VK_ICD_FILENAMES=%s\n' "${VK_ICD_FILENAMES:-}"
 
 sec "kernel log: gpu lines"
-dmesg 2>/dev/null | grep -iE 'nvrm|nvidia|amdgpu|\[drm\]|i915|xe [0-9a-f]{4}:|firmware|gsp' | tail -60
+dmesg 2>/dev/null | grep -iE 'nvrm|nvidia|amdgpu|\[drm\]|i915|xe [0-9a-f]{4}:|direct firmware load|firmware.*(amdgpu|nvidia|i915|xe)|gsp' | tail -60
 
 sec "server process"
 for p in /proc/[0-9]*; do

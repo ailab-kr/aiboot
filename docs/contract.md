@@ -26,6 +26,13 @@ implemented yet: section 6 lists where today's targets differ.
   Anyone on the same network can then use it. Until an API key is part of
   the image (kernel argument `aikey=`, passed to `llama-server --api-key`),
   an image belongs on a trusted network only.
+- The key never appears in the boot log. A key given as a kernel argument
+  stays readable in `/proc/cmdline` by anyone with a shell on the machine; a
+  file next to the model (`/models/aikey`) is the alternative to settle on.
+- No shell by default. Today the AMD image logs `root` in on the serial
+  console without a password (Buildroot's default) and has no shell on the
+  screen; the unified and NVIDIA images have none at all. A shell for
+  diagnosis is opened only by a kernel argument (`aishell=1`).
 - The macOS service listens on 127.0.0.1 only.
 - An image gets its address by DHCP on the first wired interface.
 
@@ -53,10 +60,11 @@ gathers.
 | Argument | Effect |
 |---|---|
 | `aiforce=lvp` | use the software Vulkan driver (test hook) |
-| `aiforce=cpu` | no GPU driver, CPU inference |
+| `aiforce=cpu` | CPU inference (no layers on the GPU); a driver built into the kernel may still load |
 | `aiengine=opencuda` | on NVIDIA, the server built with OpenCuda instead of Vulkan |
 | `aikey=<key>` | require this API key |
 | `aictx=<tokens>` | context size (default 4096) |
+| `aishell=1` | a root shell on the first console, for diagnosis |
 
 ## 5. Model
 
@@ -69,11 +77,13 @@ gathers.
 | Item | AMD Buildroot | NVIDIA / unified | macOS |
 |---|---|---|---|
 | Port 8080 | yes | yes | chosen at install (default 8080) |
-| Model id is a short name | not checked | not checked | yes (`--alias`) |
-| Log prefix `[aiboot]` | yes, two stages | `[init]`, three stages | not applicable |
-| DHCP | not checked | no: fixed QEMU address | not applicable |
+| Model id is a short name | no: the id ends in `.gguf` | not checked | yes (`--alias`) |
+| Log prefix `[aiboot]` | yes, two stages, not yet `key=value` | `[init]`, three stages | not applicable |
+| DHCP | yes in QEMU (udhcpc on eth0; r8169 and igc drivers only), not checked on a machine | no: fixed QEMU address | not applicable |
+| Server output kept | no: sent to `/dev/null`, so no proof of GPU use is left | on the console | `~/Library/Logs/aiboot` |
+| Shell | `root` without a password on the serial console; none on the screen | none | not applicable |
 | `aiforce=lvp` | no | yes (unified) | not applicable |
-| `aiforce=cpu`, `aiengine=`, `aikey=`, `aictx=` | no | no | not applicable |
+| `aiforce=cpu`, `aiengine=`, `aikey=`, `aictx=`, `aishell=` | no | no | not applicable |
 | Context size | 4096 | 2048 | chosen at install (default 8192) |
 | Model location | `/models/*.gguf`, partition wins | `/model.gguf` in the initramfs | a path given at install |
 
