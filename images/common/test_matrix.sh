@@ -15,7 +15,8 @@
 #               then the CPU fallback
 #   lavapipe    aiforce=lvp: the Vulkan code path end to end on Mesa's software driver (unified image only)
 #   cpu-ctx     aiforce=cpu aictx=2048: -ngl 0 and the context size
-#   key         aikey=...: chat needs the key (smoke.py with the key passes)
+#   key         aikey=... aicollect=1: chat needs the key (smoke.py with the key passes); the key must not appear
+#               anywhere on the console, collect.sh report included
 #   nokey       same image, smoke.py without the key: chat must be refused (401) -> expected FAIL
 #   collect     aicollect=1: collect.sh's report between "collect begin" and "collect end" on the console
 # None of this shows that a real GPU works; that needs hardware (docs/hardware-boot-checklist.ko.md).
@@ -36,7 +37,7 @@ intel||aigpu=intel|-|pass|gpu vendor=intel.*forced=1;driver ok=0 loaded=@INTELLO
 nvidia||aigpu=nvidia|-|pass|gpu vendor=nvidia.*forced=1;driver ok=0 loaded=none@NVNOTE@;server engine=vulkan;ready ok=1
 lavapipe||aiforce=lvp|-|pass|server engine=lavapipe;llama .*(llvmpipe|Vulkan0);ready ok=1
 cpu-ctx||aiforce=cpu aictx=2048|-|pass|server engine=cpu;ready ok=1
-key||aikey=matrix-key-123|matrix-key-123|pass|auth=cmdline;ready ok=1
+key||aikey=matrix-key-123 aicollect=1|matrix-key-123|pass|auth=cmdline;ready ok=1;collect end
 nokey||aikey=matrix-key-123|-|fail|auth=cmdline
 collect||aicollect=1|-|pass|collect begin;collect end
 EOF
@@ -63,6 +64,7 @@ print("%s|%s|%s|%s" % ("pass" if d.get("pass") else "fail", d.get("health_second
   miss=""
   IFS=';' read -ra P <<< "$pats"
   for p in "${P[@]}"; do grep -aqE "\[aiboot\] [0-9.]+s (.* )?$p" "$OUT/$name.log" || miss="$miss [$p]"; done
+  case " $kargs " in *" aikey="*) k=${kargs#*aikey=}; k=${k%% *}; grep -aqF "$k" "$OUT/$name.log" && miss="$miss [key leaked to the console]" ;; esac
   v=FAIL; [ "$sm" = "$want" ] && [ -z "$miss" ] && { v=ok; pass=$((pass + 1)); }
   if [ -n "$miss" ]; then lines="missing$miss"; else lines="all found"; fi
   echo "| $name | $want | $sm | $hs | $tg | $mid | $lines | $v |"
