@@ -113,7 +113,8 @@ set -- -m "$M" --alias "$(basename "$M" .gguf)" --host 0.0.0.0 --port $PORT -np 
 if [ "$FORCE" = cpu ]; then set -- "$@" -ngl 0; engine=cpu; else set -- "$@" -ngl 99; fi
 auth=none
 if [ -s /models/aikey ]; then set -- "$@" --api-key-file /models/aikey; auth=file
-elif [ -n "$(arg aikey)" ]; then set -- "$@" --api-key "$(arg aikey)"; auth=cmdline
+elif [ -n "$(arg aikey)" ]; then   # keep the key out of the process arguments: a 0600 file on tmpfs
+    (umask 077; arg aikey > /run/aikey); set -- "$@" --api-key-file /run/aikey; auth=cmdline
 fi
 "$BIN" "$@" > "$LOG" 2>&1 &
 PID=$!
