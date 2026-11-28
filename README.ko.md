@@ -39,7 +39,7 @@ launchd 사용자 에이전트로 제공합니다(`hosts/macos`).
 
 | 경로 | 내용 |
 |---|---|
-| `images/amd-buildroot/` | AMD 이미지의 Buildroot 외부 트리 (가져올 예정) |
+| `images/amd-buildroot/` | AMD 이미지의 Buildroot 외부 트리와 빌드·부팅 스크립트 |
 | `images/nvidia/` | NVIDIA 이미지 스크립트 (가져올 예정) |
 | `images/unified/` | 부팅 때 GPU 경로를 고르는 이미지 (가져올 예정) |
 | `hosts/macos/` | launchd 에이전트 틀과 시간 측정 스크립트 |

@@ -1,0 +1,19 @@
+#!/bin/sh
+# The one program of this image: llama-server on port 8080.
+# The model is the first *.gguf in /models: either packed into the initramfs,
+# or on the first of the partitions below, mounted read-only over /models.
+# (A disk found here hides a packed model; only one of the two was tested at a time.)
+case "$1" in
+start)
+  echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s userspace up; dri: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
+  for d in /dev/vda2 /dev/vda /dev/sda2 /dev/nvme0n1p2 /dev/sdb2; do
+    [ -b "$d" ] && mount -o ro "$d" /models 2>/dev/null && break
+  done
+  M=$(ls /models/*.gguf 2>/dev/null | head -1)
+  [ -z "$M" ] && { echo "[aiboot] no model found"; exit 1; }
+  echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s model=$M"
+  HOME=/tmp start-stop-daemon -S -b -m -p /run/llama.pid -x /usr/bin/llama-server -- \
+    -m "$M" --host 0.0.0.0 --port 8080 -ngl 99 -c 4096
+  ;;
+stop) start-stop-daemon -K -p /run/llama.pid ;;
+esac

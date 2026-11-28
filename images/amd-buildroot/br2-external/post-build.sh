@@ -1,0 +1,12 @@
+#!/bin/sh
+# Keep only the amdgpu firmware for Phoenix (Radeon 740M/760M/780M, gfx1103)
+# and drop development leftovers. $1 is the Buildroot target directory.
+T="$1"
+FW="$T/lib/firmware/amdgpu"
+if [ -d "$FW" ]; then
+  find "$FW" -type f ! \( -name 'gc_11_0_1*' -o -name 'psp_13_0_4*' -o -name 'dcn_3_1_4*' \
+      -o -name 'sdma_6_0_1*' -o -name 'vcn_4_0_2*' \) -delete
+fi
+find "$T/lib/firmware" -mindepth 1 -maxdepth 1 ! -name amdgpu -exec rm -rf {} + 2>/dev/null
+rm -rf "$T/usr/include" "$T/usr/share/man" "$T/usr/share/doc"
+mkdir -p "$T/models"
