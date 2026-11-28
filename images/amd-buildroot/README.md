@@ -15,10 +15,10 @@ booted on the physical machine yet, and never run on a GPU** — see
 | Part | Version (resolved by Buildroot 2026.08.2) |
 |---|---|
 | Toolchain | Bootlin x86-64-v3 glibc stable (downloaded by Buildroot) |
-| Kernel | 7.1.13 (`BR2_LINUX_KERNEL_LATEST_VERSION`), x86_64 defconfig + `kernel.fragment` (amdgpu built in, KFD off, virtio/NVMe/USB storage, r8169/igc) |
+| Kernel | 7.1.13 (`BR2_LINUX_KERNEL_LATEST_VERSION`), x86_64 defconfig + `kernel.fragment` (amdgpu built in, KFD off, virtio/NVMe/USB storage + UAS, wired NICs r8169/igc/e1000e/igb and r8152 USB) |
 | GPU user space | Mesa 26.1.8, RADV only, no LLVM |
 | Server | llama.cpp b8117 with Vulkan (Buildroot's `llama-cpp` package) |
-| Firmware | linux-firmware 20260810, reduced by `post-build.sh` to the 13 Phoenix amdgpu files (2.9 MB) |
+| Firmware | linux-firmware 20260810, reduced by `post-build.sh` to the 13 Phoenix amdgpu files (2.9 MB) and the Realtek NIC files (`rtl_nic`; the mini PC's ports are Realtek 2.5GbE) |
 | Init | BusyBox; DHCP on eth0; `S99llama` mounts the model read-only and starts the server (see "What the image does at boot") |
 
 Rootfs before compression is 141 MB; most of it is `libggml-vulkan` (54 MB)
@@ -157,6 +157,22 @@ console log; tty1 ran a shell with `aishell=1` and only `sleep` without it;
 Keep the model on its own partition. Packed into the initramfs, a 4B or
 larger model uses twice the RAM and the boot loader reads it all before the
 kernel starts.
+
+## Checked with `images/common/test_matrix.sh` (2026-11-28, QEMU/KVM nested in WSL2, 4 GB, 4 vCPU, no GPU)
+
+`KERNEL=<output>/images/bzImage bash ../common/test_matrix.sh <output>/images/rootfs.cpio.zst 4G 4` attaches the
+model disk to every scenario. 12 of 12 as expected (intel, nvidia, lavapipe skipped: no `aigpu=` hook, no
+lavapipe): no display device, VGA, `ati-vga` (AMD vendor ID, render-node wait), `aiforce=cpu aictx=2048`, key with
+and without (key never on the console), `aicollect=1`, the model on a USB stick and on an NVMe disk, a foreign
+disk without a model (skipped, model taken from the second disk), and Intel e1000e / igb NICs. `/health` after
+2.1–9.8 s (the NIC scenarios wait for the link), CPU generation 76–79 tok/s.
+
+The boot now also:
+- tries every wired port: S40network asks for a lease on eth0, `S99llama` starts a client on the other ports and
+  waits up to 8 s for an address (a link takes 1–4 s; the first try of S40network often has no lease yet);
+- takes a partition only when it holds a `.gguf`, and waits for USB sticks (up to 15 s while a USB
+  mass-storage device has no disk yet).
+- `build.sh` reconfigures the kernel when `kernel.fragment` changed since the last build.
 
 ## Not verified yet
 
