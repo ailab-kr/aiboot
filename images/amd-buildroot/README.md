@@ -19,7 +19,7 @@ booted on the physical machine yet, and never run on a GPU** — see
 | GPU user space | Mesa 26.1.8, RADV only, no LLVM |
 | Server | llama.cpp b8117 with Vulkan (Buildroot's `llama-cpp` package) |
 | Firmware | linux-firmware 20260810, reduced by `post-build.sh` to the 13 Phoenix amdgpu files (2.9 MB) |
-| Init | BusyBox; DHCP on eth0; `S99llama` mounts the model read-only and starts the server with `-ngl 99 -c 4096` |
+| Init | BusyBox; DHCP on eth0; `S99llama` mounts the model read-only and starts the server (see "What the image does at boot") |
 
 Rootfs before compression is 141 MB; most of it is `libggml-vulkan` (54 MB)
 and RADV (17 MB). Nothing from this list is stored in the repository: the
@@ -29,14 +29,59 @@ scripts download it.
 
 | Path | Content |
 |---|---|
-| `br2-external/` | external tree: `configs/aiboot_amd_defconfig`, `kernel.fragment`, `post-build.sh`, `overlay/etc/init.d/S99llama` |
+| `br2-external/` | external tree: `configs/aiboot_amd_defconfig`, `kernel.fragment`, `post-build.sh`, `overlay/etc/init.d/S99llama`, `overlay/usr/libexec/aishell` |
 | `br2-external/configs/single-efi.fragment` | turns the build into one EFI file (rootfs inside the kernel) |
 | `scripts/fetch.sh` | Buildroot 2026.08.2 tarball and the test model (Qwen3-0.6B Q8_0), both SHA-256 checked |
 | `scripts/build.sh [--efi]` | configure and build |
 | `scripts/make-disks.sh [all\|split\|inram\|efi]` | model disk, model-in-initramfs file, GPT disk with ESP + model partition |
-| `scripts/boot-qemu.sh split\|inram\|efi` | boot three times in QEMU/KVM, time QEMU start to `/health`, ask one question |
+| `scripts/boot-qemu.sh split\|inram\|efi` | boot three times in QEMU/KVM and check each boot with `tools/smoke.py` (QEMU start to `/health`, model id, one chat); `APPEND=` adds kernel arguments, `KEY=` gives smoke.py the API key |
 
 All output goes to `build/` (git-ignored), or to `$AIBOOT_WORK` if set.
+`post-build.sh` also copies `tools/collect.sh` into the image as
+`/usr/bin/collect.sh`.
+
+## What the image does at boot
+
+`S99llama` follows `docs/contract.md`:
+
+- **Boot log.** One line per stage on the console, for example (QEMU, no GPU):
+
+  ```
+  [aiboot] 0.78s userspace
+  [aiboot] 0.79s gpu vendor=other id=1234:1111
+  [aiboot] 0.79s driver ok=0 render= builtin=amdgpu
+  [aiboot] 0.79s net ip=10.0.2.15 dhcp=ok
+  [aiboot] 0.81s model file=Qwen3-0.6B-Q8_0.gguf from=disk
+  [aiboot] 1.02s server engine=vulkan port=8080 auth=none pid=212 log=/var/log/llama-server.log
+  [aiboot] 2.05s llama warning: no usable GPU found, --gpu-layers option will be ignored
+  [aiboot] 2.06s ready ok=1
+  ```
+
+  `driver ok=1` means `/dev/dri/renderD128` exists, so a GPU was bound;
+  `builtin=amdgpu` only says the driver is in the kernel. On an AMD GPU the
+  script waits up to 5 s for the render node.
+- **Server output** goes to `/var/log/llama-server.log` (RAM). When the server
+  is listening (at most 300 s), the lines that show which device it uses
+  (`ggml_vulkan: N = ...`, `offloaded N/N layers`, "no usable GPU", errors)
+  are copied to the console as `[aiboot] llama ...`, then `[aiboot] ready`.
+- **Model id** is the file name without `.gguf` (`--alias`).
+- **Kernel arguments:**
+
+  | Argument | Effect |
+  |---|---|
+  | `aiforce=cpu` | `-ngl 0`; amdgpu is built in, so it still binds the GPU |
+  | `aictx=<tokens>` | `-c` (default 4096; a non-number is ignored) |
+  | `aikey=<key>` | `--api-key`, used only when there is no `/models/aikey` |
+  | `aicollect=1` | after `ready` (waiting at most 60 s), prints `collect.sh` between `[aiboot] collect begin` and `[aiboot] collect end` |
+  | `aishell=1` | a root shell on tty1 (the screen); without it tty1 has none |
+
+- **API key.** A non-empty file `aikey` next to the model (`/models/aikey`) is
+  read with `--api-key-file`, and wins over `aikey=`. The key is never
+  printed; the `server` line says `auth=file|cmdline|none`. A key given as
+  `aikey=` stays readable in `/proc/cmdline`.
+- **Shells.** The serial console (ttyS0) still logs `root` in without a
+  password (Buildroot's default getty). The screen has a shell only with
+  `aishell=1`.
 
 ## Build and boot
 
@@ -98,6 +143,16 @@ three answered "Paris". The `split` and `inram` runs used the bzImage from the
 `--efi` build, so they are a check that the scripts work, not new
 measurements.
 
+After the boot changes above (2026-11-28, incremental rebuild of the
+`--efi` build, `split` form, smoke.py, two rounds of 3): QEMU start to
+`/health` 2.11–2.93 s; generation on the CPU 73.6–77.3 tok/s;
+model id `Qwen3-0.6B-Q8_0` with no smoke.py warnings; `aiforce=cpu aictx=2048
+aikey=...` gave context 2048, `engine=cpu`, `auth=cmdline`, and without the
+key the chat request got 401; a key file on the model disk gave
+`auth=file` and was used instead of `aikey=`; the key did not appear in the
+console log; tty1 ran a shell with `aishell=1` and only `sleep` without it;
+`aicollect=1` printed the collect.sh report at about 2.0 s.
+
 Keep the model on its own partition. Packed into the initramfs, a 4B or
 larger model uses twice the RAM and the boot loader reads it all before the
 kernel starts.
@@ -114,3 +169,7 @@ kernel starts.
   one-off scripts. The configuration files are the ones that were built.
 - The partition list in `S99llama` (`vda2 vda sda2 nvme0n1p2 sdb2`) was only
   exercised with `vda` and `vda2`.
+- The `gpu vendor=amd` and `driver ok=1` lines, the 5 s wait for the render
+  node, and the `ggml_vulkan` lines: only seen with QEMU's VGA (no GPU).
+- DHCP on real hardware: QEMU's user network only. On a machine without a
+  DHCP answer, S40network may delay the boot before `S99llama` runs.

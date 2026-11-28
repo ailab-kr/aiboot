@@ -1,19 +1,114 @@
 #!/bin/sh
-# The one program of this image: llama-server on port 8080.
-# The model is the first *.gguf in /models: either packed into the initramfs,
-# or on the first of the partitions below, mounted read-only over /models.
-# (A disk found here hides a packed model; only one of the two was tested at a time.)
-case "$1" in
-start)
-  echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s userspace up; dri: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
+# The one program of this image: llama-server on port 8080 (docs/contract.md).
+#
+# Boot log: one "[aiboot] <uptime>s <stage> key=value ..." line per stage on
+# the console. Server output goes to /var/log/llama-server.log; once the
+# model is loaded, its device and offload lines are copied to the console.
+#
+# Kernel arguments: aiforce=cpu (no layers on the GPU), aictx=<tokens>,
+# aikey=<key> (used only when /models/aikey does not exist), aicollect=1
+# (collect.sh report on the console), aishell=1 (see /usr/libexec/aishell).
+# The key itself is never printed.
+#
+# Model: the first *.gguf in /models, either packed into the initramfs or on
+# the first of the partitions below, mounted read-only over /models (a
+# partition wins).
+LOG=/var/log/llama-server.log
+PORT=8080
+
+say() { echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s $*" > /dev/console; }
+
+arg() {  # value of kernel argument $1, empty when absent
+  for w in $(cat /proc/cmdline); do
+    case "$w" in "$1="*) echo "${w#*=}"; return ;; esac
+  done
+}
+
+gpu_stage() {
+  vendor=none id=
+  for d in /sys/bus/pci/devices/*; do
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    v=$(cat "$d/vendor"); id="${v#0x}:$(sed 's/^0x//' "$d/device")"
+    case "$v" in
+      0x1002) vendor=amd; break ;;
+      0x10de) vendor=nvidia; break ;;
+      0x8086) vendor=intel; break ;;
+      *) vendor=other ;;
+    esac
+  done
+  say "gpu vendor=$vendor${id:+ id=$id}"
+}
+
+driver_stage() {
+  # amdgpu is built into the kernel; firmware loading can finish after init
+  # starts, so wait a little for the render node on an AMD GPU.
+  n=0
+  if [ "$vendor" = amd ]; then
+    while [ ! -e /dev/dri/renderD128 ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+  fi
+  ok=0; [ -e /dev/dri/renderD128 ] && ok=1
+  # builtin=amdgpu only says the driver is in the kernel, not that it bound a GPU.
+  say "driver ok=$ok render=$(ls /dev/dri 2>/dev/null | grep render | head -1) builtin=$([ -d /sys/module/amdgpu ] && echo amdgpu || echo none)"
+}
+
+net_stage() {
+  # S40network has run udhcpc on eth0 (BR2_SYSTEM_DHCP) before this script.
+  ip=$(ip -4 addr show eth0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
+  say "net ip=${ip:-none} dhcp=$([ -n "$ip" ] && echo ok || echo fail)"
+}
+
+start() {
+  say "userspace"
+  gpu_stage
+  driver_stage
+  net_stage
+
+  from=initramfs
   for d in /dev/vda2 /dev/vda /dev/sda2 /dev/nvme0n1p2 /dev/sdb2; do
-    [ -b "$d" ] && mount -o ro "$d" /models 2>/dev/null && break
+    [ -b "$d" ] && mount -o ro "$d" /models 2>/dev/null && { from=disk; break; }
   done
   M=$(ls /models/*.gguf 2>/dev/null | head -1)
-  [ -z "$M" ] && { echo "[aiboot] no model found"; exit 1; }
-  echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s model=$M"
-  HOME=/tmp start-stop-daemon -S -b -m -p /run/llama.pid -x /usr/bin/llama-server -- \
-    -m "$M" --host 0.0.0.0 --port 8080 -ngl 99 -c 4096
-  ;;
+  [ -z "$M" ] && { say "model file=none"; exit 1; }
+  name=$(basename "$M" .gguf)
+  say "model file=$(basename "$M") from=$from"
+
+  set -- -m "$M" --alias "$name" --host 0.0.0.0 --port "$PORT" -c "$(arg aictx | grep -E '^[0-9]+$' || echo 4096)"
+  engine=vulkan
+  if [ "$(arg aiforce)" = cpu ]; then set -- "$@" -ngl 0; engine=cpu; else set -- "$@" -ngl 99; fi
+  auth=none
+  if [ -s /models/aikey ]; then set -- "$@" --api-key-file /models/aikey; auth=file
+  elif [ -n "$(arg aikey)" ]; then set -- "$@" --api-key "$(arg aikey)"; auth=cmdline
+  fi
+
+  HOME=/tmp start-stop-daemon -S -b -m -p /run/llama.pid -x /bin/sh -- \
+    -c 'exec "$0" "$@" > '"$LOG"' 2>&1' /usr/bin/llama-server "$@"
+  sleep 0.2
+  say "server engine=$engine port=$PORT auth=$auth pid=$(cat /run/llama.pid 2>/dev/null) log=$LOG"
+
+  # Copy the lines that prove (or disprove) GPU use to the console once the
+  # model is loaded, so that a photo of the screen is enough. With
+  # aicollect=1, also print collect.sh's report (waiting at most 60 s).
+  # The subshell ignores SIGHUP: rcS's session ends when this script returns.
+  (
+    trap '' HUP
+    max=300; [ "$(arg aicollect)" = 1 ] && max=60
+    n=0; pid=$(cat /run/llama.pid 2>/dev/null)
+    while [ $n -lt $max ] && kill -0 "$pid" 2>/dev/null && ! grep -q 'server is listening' "$LOG" 2>/dev/null; do
+      sleep 1; n=$((n + 1))
+    done
+    echo > /dev/console   # the serial getty's "login:" prompt has no newline
+    grep -aE 'ggml_vulkan: [0-9]+ =|ggml_vulkan: Found|no usable GPU|no devices found|offloaded [0-9]+/[0-9]+ layers|using device|error|failed' "$LOG" \
+      | head -8 | while IFS= read -r l; do say "llama $l"; done
+    say "ready $(grep -q 'server is listening' "$LOG" && echo ok=1 || echo ok=0)"
+    if [ "$(arg aicollect)" = 1 ]; then
+      say "collect begin"
+      /usr/bin/collect.sh "$LOG" > /dev/console 2>&1
+      say "collect end"
+    fi
+  ) < /dev/null > /dev/null 2>&1 &
+}
+
+case "$1" in
+start) start ;;
 stop) start-stop-daemon -K -p /run/llama.pid ;;
 esac
