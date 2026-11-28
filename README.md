@@ -7,7 +7,7 @@ OpenAI-compatible API. aiboot is a set of build scripts for small boot images
 (a Linux kernel, the GPU driver, one inference server, nothing else) plus the
 measurements behind them.
 
-Status: **research, private, not yet booted on real hardware.** Everything
+Status: **research, public, not yet booted on real hardware.** Everything
 below was measured in virtual machines or on a normal desktop OS. Read
 "Not verified yet" before quoting any number.
 
