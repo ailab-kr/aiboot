@@ -52,6 +52,7 @@ launchd 사용자 에이전트로 제공합니다(`hosts/macos`).
 | `docs/hardware-boot-checklist.ko.md` | 실물 PC 첫 부팅의 순서와 남길 증거 |
 | `experiments/llm-asm/` | 운영체제 없이 LLM을 부팅하는 실험 메모 |
 | `docs/results/` | 날짜별 측정 기록 |
+| `docs/HANDOVER.ko.md` | 2026-11-28, 주관이 AMD 미니 PC 세션으로 바뀐 시점의 상태 |
 
 ## 규칙
 

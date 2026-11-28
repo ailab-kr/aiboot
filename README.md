@@ -54,6 +54,7 @@ Measurements and their conditions: [docs/results/2026-11-28.md](docs/results/202
 | `docs/hardware-boot-checklist.ko.md` | the steps and evidence for the first boot on a machine (Korean) |
 | `experiments/llm-asm/` | notes on booting an LLM with no operating system |
 | `docs/results/` | dated measurements |
+| `docs/HANDOVER.ko.md` | state of the project on 2026-11-28, when the AMD mini PC session took the lead (Korean) |
 
 ## Rules
 
