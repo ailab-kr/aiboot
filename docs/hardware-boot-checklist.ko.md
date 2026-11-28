@@ -86,8 +86,9 @@
 - [ ] 부팅 인자에 `aicollect=1`을 주면, 서버가 뜬 뒤 수집 보고서가 화면의 `[aiboot] collect begin`과
       `[aiboot] collect end` 사이에 찍힌다. 그 구간 전체를 사진으로 남긴다(여러 장이어도 된다).
       - 키는 `<hidden>`으로 가려진다.
-      - 부팅 인자 넣는 곳: 통합·엔비디아는 GRUB 메뉴에서 `e`를 눌러 linux 줄에 덧붙인다.
-        AMD EFI 파일은 인자를 받지 않으므로 이미지를 만들 때 넣어야 한다(아직 방법이 없음).
+      - 옵션 넣는 곳: USB의 EFI 파티션(FAT)에 있는 `aiboot.txt`. Windows 메모장으로 열어 주석이 아닌
+        줄에 `aicollect=1`처럼 적는다. 두 이미지 모두 읽는다(가상 머신에서 확인). 통합·엔비디아는 GRUB 메뉴에서
+        `e`를 눌러 linux 줄에 덧붙여도 되고, 그쪽이 우선한다.
 - [ ] 화면 셸이 꼭 필요하면 `aishell=1`을 준다. 그러면 화면 앞의 누구나 root가 된다. 셸에서는:
 
       sh /usr/bin/collect.sh /var/log/llama-server.log

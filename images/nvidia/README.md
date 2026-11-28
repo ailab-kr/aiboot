@@ -75,7 +75,7 @@ The Vulkan-default image (rebuilt 2026-11-28 on the mini PC, QEMU/KVM nested in 
 | initramfs, zstd | 764 MB |
 
 `../common/test_matrix.sh` (see [the unified image](../unified/README.md#basic-functions-checked-in-qemu-2026-11-28-test_matrixsh-4-gb-4-vcpu-no-gpu)):
-14 of 14 scenarios as expected (no lavapipe in this image), including the model on a USB stick and on an NVMe
+15 of 15 scenarios as expected (no lavapipe in this image), including the model on a USB stick and on an NVMe
 disk and two Intel NIC models. QEMU start to `/health` 4.0–6.4 s, CPU generation 68.9–72.4 tok/s. The image also
 carries the storage and wired-NIC drivers and Realtek NIC firmware of `../common/hw_parts.sh` (765 MB zstd). With `aigpu=nvidia` the console shows `driver ok=0 loaded=none insmod=nodev` and the server
 falls back to the CPU.

@@ -48,7 +48,7 @@ bash ../common/test_matrix.sh "$WORK/initrd_uni.zst" 4G 4   # every path QEMU ca
 | foreign-disk | an ext4 disk without a `.gguf` (like a Windows disk): ignored, packed model used | pass |
 | nic-e1000e / nic-igb | Intel NIC models instead of virtio-net: driver modules, link wait, DHCP | pass |
 
-15 of 15 as expected (second round, after the link-wait change). QEMU start to `/health` 4.2–13.7 s (the AMD and
+16 of 16 as expected (final round on 2026-11-28, with the settings-file scenario). QEMU start to `/health` 4.2–13.7 s (the AMD and
 Intel paths spend 5–7 s loading module chains); CPU generation 69.1–74.0 tok/s. Scenario list and usage:
 [`../common/README.md`](../common/README.md). The lavapipe run shows the console lines a real GPU must produce on
 hardware day, with the GPU's name in place of llvmpipe.
