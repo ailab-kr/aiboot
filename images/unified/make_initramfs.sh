@@ -1,0 +1,46 @@
+#!/bin/bash
+# Assemble the unified image (v3): NVIDIA parts (see ../nvidia) + amdgpu/xe/i915 module chains + AMD/Intel firmware
+# + Mesa Vulkan drivers + both llama-server builds + the model, in one zstd initramfs.
+# Run after ../common/fetch_base.sh, ../nvidia/fetch_nvidia.sh, ../nvidia/build_llama_opencuda.sh,
+# fetch_amd_intel.sh and build_llama_vulkan.sh.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"
+cd "$WORK"; R=$WORK/root_uni; KV=$UBUNTU_KERNEL; NVM=nv/lib/modules/$KV/kernel/nvidia-$NVIDIA_BRANCH-open; LIB=usr/lib/x86_64-linux-gnu
+rm -rf "$R"; mkdir -p "$R"/{bin,proc,sys,dev,tmp,etc,$LIB,usr/share/vulkan/icd.d,lib/firmware/nvidia/$NVIDIA_VERSION,lib/modules/$KV/nv}
+cp base/usr/bin/busybox "$R/bin/"
+for a in sh mount ip cat echo sleep ls free dmesg insmod grep cut tr head; do ln -sf busybox "$R/bin/$a"; done
+# NVIDIA
+cp "$NVM/nvidia.ko" "$NVM/nvidia-uvm.ko" "$R/lib/modules/$KV/nv/"
+cp nv/lib/firmware/nvidia/"$NVIDIA_VERSION"/{gsp_ga10x.bin,ucodes_ga10x.bin} "$R/lib/firmware/nvidia/$NVIDIA_VERSION/"
+cp -L nv/$LIB/{libcuda.so.1,libnvidia-ptxjitcompiler.so.1} "$R/$LIB/"
+cp llama-server-cuda "$R/bin/llama-server-cuda"
+# AMD / Intel kernel modules with their dependency chains, in load order
+/usr/sbin/depmod -b base/usr "$KV"
+for m in amdgpu xe i915; do
+  : > "$R/etc/$m.order"
+  for f in $(/usr/sbin/modprobe -d base/usr -S "$KV" --show-depends "$m" | awk '/^insmod/{print $2}'); do
+    b=$(basename "$f" .zst); [ -e "$R/lib/modules/$KV/$b" ] || zstd -dq "$f" -o "$R/lib/modules/$KV/$b"
+    echo "/lib/modules/$KV/$b" >> "$R/etc/$m.order"
+  done
+done
+# firmware stays zstd-compressed: the Ubuntu kernel has CONFIG_FW_LOADER_COMPRESS_ZSTD=y
+cp -r gpu/usr/lib/firmware/amdgpu gpu/usr/lib/firmware/i915 gpu/usr/lib/firmware/xe "$R/lib/firmware/"
+cp gpu/$LIB/libvulkan_{radeon,intel,lvp}.so "$R/$LIB/"
+for j in radeon_icd intel_icd lvp_icd; do
+  sed 's|"library_path": ".*/|"library_path": "/usr/lib/x86_64-linux-gnu/|' "gpu/usr/share/vulkan/icd.d/$j.json" > "$R/usr/share/vulkan/icd.d/$j.json"
+done
+cp -L gpu/$LIB/libvulkan.so.1 "$R/$LIB/"
+cp llama-server-vk "$R/bin/llama-server-vk"
+# shared libraries from the build host (same distribution as the Mesa packages); RADV and lavapipe pull in libLLVM
+for b in "$R"/bin/llama-server-* "$R"/$LIB/*.so*; do
+  for lib in $(ldd "$b" 2>/dev/null | grep -oE '/[^ ]+\.so[^ ]*'); do
+    case $lib in */libcuda.so*|*/libnvidia*) continue ;; esac
+    [ -e "$R$lib" ] || { mkdir -p "$R$(dirname "$lib")"; cp -L "$lib" "$R$lib"; }
+  done
+done
+cp models/model.gguf "$R/model.gguf"
+cp "$HERE/init" "$R/init"; chmod +x "$R/init"
+du -sh "$R"/lib/modules "$R"/lib/firmware "$R"/usr/lib "$R"/bin "$R"/model.gguf
+echo "module chains: amdgpu $(wc -l < "$R/etc/amdgpu.order"), xe $(wc -l < "$R/etc/xe.order"), i915 $(wc -l < "$R/etc/i915.order")"
+( cd "$R" && find . | cpio -o -H newc 2>/dev/null | zstd -3 -T0 -q -f -o "$WORK/initrd_uni.zst" )
+ls -l "$WORK/initrd_uni.zst"

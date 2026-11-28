@@ -1,0 +1,13 @@
+#!/bin/sh
+# PID 1 of the NVIDIA image: load the driver, bring up the network, start llama-server on :8080.
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+up() { cut -d' ' -f1 /proc/uptime; }
+echo "[init] up $(up)s"
+insmod /lib/modules/nvidia.ko && insmod /lib/modules/nvidia-uvm.ko && echo "[init] nvidia modules loaded $(up)s"
+dmesg | grep -iE 'nvidia|nvrm' | tail -4
+# QEMU user networking defaults; on real hardware replace with DHCP (udhcpc) or a fixed address
+ip link set lo up; ip link set eth0 up; ip addr add 10.0.2.15/24 dev eth0; ip route add default via 10.0.2.2
+echo "[init] net $(up)s"
+LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu /bin/llama-server -m /model.gguf -ngl 99 --host 0.0.0.0 --port 8080 \
+  -c 2048 -np 1 --no-webui > /dev/console 2>&1 &
+while true; do sleep 3600; done
