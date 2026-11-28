@@ -1,24 +1,37 @@
 #!/bin/bash
-# Assemble the NVIDIA image (v2): one zstd initramfs with busybox, nvidia.ko + nvidia-uvm.ko, GSP firmware
-# (ga10x files only; Turing tu10x files are left out), libcuda + ptxjit, the OpenCuda llama-server and the model.
-# Run after ../common/fetch_base.sh, fetch_nvidia.sh and build_llama_opencuda.sh.
+# Assemble the NVIDIA image: one zstd initramfs with busybox, nvidia.ko + nvidia-uvm.ko, GSP firmware (ga10x files
+# only; Turing tu10x files are left out), the engine(s) and the model.
+#   AIBOOT_ENGINES="vulkan"            (default) Vulkan llama-server + NVIDIA Vulkan user space
+#   AIBOOT_ENGINES="vulkan opencuda"   also the OpenCuda llama-server (libcuda + PTX JIT); pick it at boot with
+#                                      the kernel argument aiengine=opencuda
+#   AIBOOT_ENGINES="opencuda"          the v2 layout (OpenCuda only)
+# Run after ../common/fetch_base.sh, fetch_nvidia.sh, ../unified/build_llama_vulkan.sh (vulkan) and/or
+# build_llama_opencuda.sh (opencuda).
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"
-cd "$WORK"; R=$WORK/root_nv; NVM=nv/lib/modules/$UBUNTU_KERNEL/kernel/nvidia-$NVIDIA_BRANCH-open
-rm -rf "$R"; mkdir -p "$R"/{bin,proc,sys,dev,tmp,lib/modules,lib/firmware/nvidia/$NVIDIA_VERSION,usr/lib/x86_64-linux-gnu}
+HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"; source "$HERE/../common/nvidia_parts.sh"
+ENGINES=${AIBOOT_ENGINES:-vulkan}
+cd "$WORK"; R=$WORK/root_nv
+rm -rf "$R"; mkdir -p "$R"/{bin,proc,sys,dev,tmp,etc,$NV_LIB}
 cp base/usr/bin/busybox "$R/bin/"
 for a in sh mount ip cat echo sleep ls free dmesg insmod grep cut; do ln -sf busybox "$R/bin/$a"; done
-cp "$NVM/nvidia.ko" "$NVM/nvidia-uvm.ko" "$R/lib/modules/"
-cp nv/lib/firmware/nvidia/"$NVIDIA_VERSION"/{gsp_ga10x.bin,ucodes_ga10x.bin} "$R/lib/firmware/nvidia/$NVIDIA_VERSION/"
-cp -L nv/usr/lib/x86_64-linux-gnu/{libcuda.so.1,libnvidia-ptxjitcompiler.so.1} "$R/usr/lib/x86_64-linux-gnu/"
-cp llama-server-cuda "$R/bin/llama-server"
-# glibc and C++ runtime from the build host (same distribution as the kernel)
-for b in "$R/bin/llama-server" "$R/usr/lib/x86_64-linux-gnu/libcuda.so.1"; do
-  for lib in $(ldd "$b" | grep -oE '/[^ ]+\.so[^ ]*' | grep -v -e libcuda -e libnvidia); do
-    mkdir -p "$R$(dirname "$lib")"; [ -e "$R$lib" ] || cp -L "$lib" "$R$lib"; done
+nvidia_kernel_parts lib/modules
+for e in $ENGINES; do
+  case $e in
+    vulkan)   nvidia_vulkan_parts; cp llama-server-vk "$R/bin/llama-server-vk" ;;
+    opencuda) nvidia_cuda_parts;   cp llama-server-cuda "$R/bin/llama-server-cuda" ;;
+    *) echo "unknown engine: $e" >&2; exit 1 ;;
+  esac
+done
+echo "$ENGINES" > "$R/etc/engines"
+# glibc, C++ runtime, Vulkan loader and X libraries the NVIDIA ICD links against, from the build host
+for b in "$R"/bin/llama-server-* "$R"/$NV_LIB/*.so*; do
+  for lib in $(ldd "$b" 2>/dev/null | grep -oE '/[^ ]+\.so[^ ]*'); do
+    case $lib in */libcuda.so*|*/libnvidia*|*/libGLX_nvidia*) continue ;; esac
+    [ -e "$R$lib" ] || { mkdir -p "$R$(dirname "$lib")"; cp -L "$lib" "$R$lib"; }
+  done
 done
 cp models/model.gguf "$R/model.gguf"
 cp "$HERE/init" "$R/init"; chmod +x "$R/init"
-du -sh "$R"/lib/modules "$R"/lib/firmware "$R"/usr/lib "$R"/bin/llama-server "$R"/model.gguf
+du -sh "$R"/lib/modules "$R"/lib/firmware "$R/$NV_LIB" "$R"/bin "$R"/model.gguf
 ( cd "$R" && find . | cpio -o -H newc 2>/dev/null | zstd -3 -T0 -q -f -o "$WORK/initrd_nv.zst" )
 ls -l "$WORK/initrd_nv.zst"

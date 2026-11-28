@@ -2,6 +2,9 @@
 # Keep only the amdgpu firmware for Phoenix (Radeon 740M/760M/780M, gfx1103)
 # and drop development leftovers. $1 is the Buildroot target directory.
 T="$1"
+# Without a target directory the commands below would act on the build host's own /lib/firmware and /usr.
+case "$T" in ""|/) echo "post-build.sh: no target directory given" >&2; exit 1 ;; esac
+[ -d "$T/etc" ] || { echo "post-build.sh: '$T' is not a Buildroot target directory" >&2; exit 1; }
 FW="$T/lib/firmware/amdgpu"
 if [ -d "$FW" ]; then
   find "$FW" -type f ! \( -name 'gc_11_0_1*' -o -name 'psp_13_0_4*' -o -name 'dcn_3_1_4*' \
