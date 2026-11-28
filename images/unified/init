@@ -1,0 +1,38 @@
+#!/bin/sh
+# PID 1 of the unified image: pick the GPU path from the PCI display-class vendor ID, load its driver, start llama-server.
+#   10de NVIDIA -> nvidia-open modules + OpenCuda llama-server
+#   1002 AMD    -> amdgpu (+ dependencies) + Mesa RADV + Vulkan llama-server
+#   8086 Intel  -> xe / i915 + Mesa ANV + Vulkan llama-server
+#   none        -> Vulkan build on the CPU
+# Test hook: kernel argument aiforce=lvp forces the software Vulkan driver (lavapipe).
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu
+up() { cut -d' ' -f1 /proc/uptime; }
+echo "[init] up $(up)s"
+GPU=none
+for d in /sys/bus/pci/devices/*; do
+  case "$(cat "$d/class")" in 0x03*)
+    case "$(cat "$d/vendor")" in
+      0x10de) GPU=nvidia ;;
+      0x1002) [ "$GPU" = none ] && GPU=amd ;;
+      0x8086) [ "$GPU" = none ] && GPU=intel ;;
+    esac ;;
+  esac
+done
+grep -q aiforce=lvp /proc/cmdline && GPU=lvp
+echo "[init] gpu=$GPU $(up)s"
+ICD=/usr/share/vulkan/icd.d
+case $GPU in
+  nvidia) insmod /lib/modules/*/nv/nvidia.ko && insmod /lib/modules/*/nv/nvidia-uvm.ko; BIN=/bin/llama-server-cuda ;;
+  amd)    for m in $(cat /etc/amdgpu.order); do insmod "$m" 2>/dev/null; done
+          BIN=/bin/llama-server-vk; export VK_ICD_FILENAMES=$ICD/radeon_icd.json ;;
+  intel)  for m in $(cat /etc/xe.order) $(cat /etc/i915.order); do insmod "$m" 2>/dev/null; done
+          BIN=/bin/llama-server-vk; export VK_ICD_FILENAMES=$ICD/intel_icd.json ;;
+  lvp)    BIN=/bin/llama-server-vk; export VK_ICD_FILENAMES=$ICD/lvp_icd.json GGML_VK_VISIBLE_DEVICES=0 ;;
+  *)      BIN=/bin/llama-server-vk ;;
+esac
+echo "[init] driver ready $(up)s, starting $BIN"
+# QEMU user networking defaults; on real hardware replace with DHCP (udhcpc) or a fixed address
+ip link set lo up; ip link set eth0 up; ip addr add 10.0.2.15/24 dev eth0; ip route add default via 10.0.2.2
+$BIN -m /model.gguf -ngl 99 --host 0.0.0.0 --port 8080 -c 2048 -np 1 --no-webui > /dev/console 2>&1 &
+while true; do sleep 3600; done

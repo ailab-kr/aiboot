@@ -19,5 +19,6 @@ models/
 build/
 output/
 dl/
+work/
 *.log
 .DS_Store
