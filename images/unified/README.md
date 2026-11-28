@@ -4,7 +4,7 @@ One initramfs for any x86-64 PC. At boot, [`init`](init) reads the PCI display-c
 
 | Vendor ID | Path |
 |---|---|
-| 10de | `nvidia.ko` + `nvidia-uvm.ko` + `llama-server` built with OpenCuda |
+| 10de | `nvidia.ko` + `nvidia-uvm.ko` + NVIDIA Vulkan ICD + `llama-server` (Vulkan); with `aiengine=opencuda` the OpenCuda build instead, if the image was built with `AIBOOT_NV_OPENCUDA=1` |
 | 1002 | amdgpu and its module chain + AMD firmware + Mesa RADV + `llama-server` (Vulkan) |
 | 8086 | xe / i915 and their chains + Intel firmware + Mesa ANV + `llama-server` (Vulkan) |
 | none | `llama-server` (Vulkan build) on the CPU |
@@ -18,7 +18,7 @@ Extra packages on top of [`../nvidia`](../nvidia/README.md): `libvulkan-dev glsl
 ```sh
 bash ../common/fetch_base.sh
 bash ../nvidia/fetch_nvidia.sh
-bash ../nvidia/build_llama_opencuda.sh
+bash ../nvidia/build_llama_opencuda.sh   # only with AIBOOT_NV_OPENCUDA=1
 bash fetch_amd_intel.sh               # linux-firmware-{amd,intel}-graphics, mesa-vulkan-drivers, libvulkan1 (extracted)
 bash build_llama_vulkan.sh            # llama-server with GGML_VULKAN=ON
 bash make_initramfs.sh                # -> $WORK/initrd_uni.zst
@@ -26,7 +26,11 @@ bash ../common/boot_qemu.sh "$WORK/initrd_uni.zst" 4G 4
 bash ../common/boot_qemu.sh "$WORK/initrd_uni.zst" 4G 4 aiforce=lvp
 ```
 
-## Contents of v3 (measured 2026-11-28)
+## Contents of v3 (measured 2026-11-28, before the Vulkan-default change)
+
+v3 carried the OpenCuda build and libcuda for NVIDIA. With Vulkan as the NVIDIA default the image drops libcuda +
+PTX JIT (149 MB) and the OpenCuda server (154 MB) and adds the NVIDIA Vulkan ICD and helpers (168 MB); the new
+total has not been measured.
 
 | Part | Size |
 |---|---:|
@@ -46,6 +50,9 @@ bash ../common/boot_qemu.sh "$WORK/initrd_uni.zst" 4G 4 aiforce=lvp
 ## Not verified yet
 
 - Any real NVIDIA, AMD or Intel GPU (the modules, firmware and Mesa drivers are only packaged and loaded in QEMU).
+- The NVIDIA Vulkan path on Linux: the ICD has never run on Linux here (WSL2 has none; the speed numbers are from
+  the Windows driver), and its file list is read from the package, not observed at run time.
+- The image after the Vulkan-default change: not rebuilt or booted yet.
 - The AMD-only Buildroot image in [`../amd-buildroot`](../amd-buildroot/README.md) is far smaller (about 40 MB plus
   the model). A final image probably combines that approach with the NVIDIA parts (about 260 MB).
 - RADV here is the Ubuntu build that links libLLVM (about 130 MB); a Mesa build without LLVM would shrink the image.

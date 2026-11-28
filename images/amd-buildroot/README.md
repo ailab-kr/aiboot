@@ -59,6 +59,13 @@ scripts/boot-qemu.sh efi    # UEFI (OVMF) + GPT disk
 
 Notes from the first build:
 
+- On WSL2 the Windows `PATH` (with spaces, e.g. `/mnt/c/Program Files/...`) is appended to the Linux one, and
+  Buildroot stops at once ("Your PATH contains spaces"). `build.sh` drops such entries for the build only (found
+  on the workstation, 2026-11-28).
+- On WSL2 the build (about 8 GB) grows `ext4.vhdx` on the Windows drive. Check that drive's free space, not `df`
+  inside WSL: on 2026-11-28 a build filled the Windows drive and every WSL session failed until `wsl --shutdown`.
+- `post-build.sh` now refuses an empty or non-Buildroot target directory (it deletes firmware and docs under
+  `$1`; run by hand without an argument it would have acted on the host).
 - Ubuntu 26.04 ships uutils coreutils; Buildroot rejects its `install`.
   `build.sh` puts GNU `install` (`/usr/bin/gnuinstall`) first in `PATH` for
   the build only.

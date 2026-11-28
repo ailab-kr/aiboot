@@ -1,6 +1,7 @@
 #!/bin/sh
 # PID 1 of the unified image: pick the GPU path from the PCI display-class vendor ID, load its driver, start llama-server.
-#   10de NVIDIA -> nvidia-open modules + OpenCuda llama-server
+#   10de NVIDIA -> nvidia-open modules + NVIDIA Vulkan ICD + Vulkan llama-server
+#                  (aiengine=opencuda: OpenCuda llama-server instead, if the image was built with it)
 #   1002 AMD    -> amdgpu (+ dependencies) + Mesa RADV + Vulkan llama-server
 #   8086 Intel  -> xe / i915 + Mesa ANV + Vulkan llama-server
 #   none        -> Vulkan build on the CPU
@@ -23,7 +24,9 @@ grep -q aiforce=lvp /proc/cmdline && GPU=lvp
 echo "[init] gpu=$GPU $(up)s"
 ICD=/usr/share/vulkan/icd.d
 case $GPU in
-  nvidia) insmod /lib/modules/*/nv/nvidia.ko && insmod /lib/modules/*/nv/nvidia-uvm.ko; BIN=/bin/llama-server-cuda ;;
+  nvidia) insmod /lib/modules/*/nv/nvidia.ko && insmod /lib/modules/*/nv/nvidia-uvm.ko
+          if grep -q aiengine=opencuda /proc/cmdline && [ -x /bin/llama-server-cuda ]; then BIN=/bin/llama-server-cuda
+          else BIN=/bin/llama-server-vk; export VK_ICD_FILENAMES=$ICD/nvidia_icd.json; fi ;;
   amd)    for m in $(cat /etc/amdgpu.order); do insmod "$m" 2>/dev/null; done
           BIN=/bin/llama-server-vk; export VK_ICD_FILENAMES=$ICD/radeon_icd.json ;;
   intel)  for m in $(cat /etc/xe.order) $(cat /etc/i915.order); do insmod "$m" 2>/dev/null; done

@@ -1,19 +1,20 @@
 #!/bin/bash
-# Assemble the unified image (v3): NVIDIA parts (see ../nvidia) + amdgpu/xe/i915 module chains + AMD/Intel firmware
-# + Mesa Vulkan drivers + both llama-server builds + the model, in one zstd initramfs.
-# Run after ../common/fetch_base.sh, ../nvidia/fetch_nvidia.sh, ../nvidia/build_llama_opencuda.sh,
-# fetch_amd_intel.sh and build_llama_vulkan.sh.
+# Assemble the unified image: NVIDIA parts (see ../nvidia) + amdgpu/xe/i915 module chains + AMD/Intel firmware
+# + Mesa Vulkan drivers + the Vulkan llama-server (one engine for every vendor) + the model, in one zstd initramfs.
+# NVIDIA uses its own Vulkan ICD by default. AIBOOT_NV_OPENCUDA=1 also packs the OpenCuda llama-server
+# (libcuda + PTX JIT) for NVIDIA, picked at boot with the kernel argument aiengine=opencuda.
+# Run after ../common/fetch_base.sh, ../nvidia/fetch_nvidia.sh, fetch_amd_intel.sh, build_llama_vulkan.sh
+# (and ../nvidia/build_llama_opencuda.sh when AIBOOT_NV_OPENCUDA=1).
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"
-cd "$WORK"; R=$WORK/root_uni; KV=$UBUNTU_KERNEL; NVM=nv/lib/modules/$KV/kernel/nvidia-$NVIDIA_BRANCH-open; LIB=usr/lib/x86_64-linux-gnu
-rm -rf "$R"; mkdir -p "$R"/{bin,proc,sys,dev,tmp,etc,$LIB,usr/share/vulkan/icd.d,lib/firmware/nvidia/$NVIDIA_VERSION,lib/modules/$KV/nv}
+HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"; source "$HERE/../common/nvidia_parts.sh"
+cd "$WORK"; R=$WORK/root_uni; KV=$UBUNTU_KERNEL; LIB=$NV_LIB
+rm -rf "$R"; mkdir -p "$R"/{bin,proc,sys,dev,tmp,etc,$LIB,usr/share/vulkan/icd.d,lib/modules/$KV}
 cp base/usr/bin/busybox "$R/bin/"
 for a in sh mount ip cat echo sleep ls free dmesg insmod grep cut tr head; do ln -sf busybox "$R/bin/$a"; done
-# NVIDIA
-cp "$NVM/nvidia.ko" "$NVM/nvidia-uvm.ko" "$R/lib/modules/$KV/nv/"
-cp nv/lib/firmware/nvidia/"$NVIDIA_VERSION"/{gsp_ga10x.bin,ucodes_ga10x.bin} "$R/lib/firmware/nvidia/$NVIDIA_VERSION/"
-cp -L nv/$LIB/{libcuda.so.1,libnvidia-ptxjitcompiler.so.1} "$R/$LIB/"
-cp llama-server-cuda "$R/bin/llama-server-cuda"
+# NVIDIA: kernel parts + Vulkan ICD; OpenCuda engine only on request
+nvidia_kernel_parts "lib/modules/$KV/nv"
+nvidia_vulkan_parts
+if [ "${AIBOOT_NV_OPENCUDA:-0}" = 1 ]; then nvidia_cuda_parts; cp llama-server-cuda "$R/bin/llama-server-cuda"; fi
 # AMD / Intel kernel modules with their dependency chains, in load order
 /usr/sbin/depmod -b base/usr "$KV"
 for m in amdgpu xe i915; do
@@ -34,7 +35,7 @@ cp llama-server-vk "$R/bin/llama-server-vk"
 # shared libraries from the build host (same distribution as the Mesa packages); RADV and lavapipe pull in libLLVM
 for b in "$R"/bin/llama-server-* "$R"/$LIB/*.so*; do
   for lib in $(ldd "$b" 2>/dev/null | grep -oE '/[^ ]+\.so[^ ]*'); do
-    case $lib in */libcuda.so*|*/libnvidia*) continue ;; esac
+    case $lib in */libcuda.so*|*/libnvidia*|*/libGLX_nvidia*) continue ;; esac
     [ -e "$R$lib" ] || { mkdir -p "$R$(dirname "$lib")"; cp -L "$lib" "$R$lib"; }
   done
 done

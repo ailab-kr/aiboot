@@ -15,6 +15,12 @@ if ! install --version 2>/dev/null | grep -q 'GNU coreutils'; then
   mkdir -p "$AIBOOT_WORK/shim"; ln -sf "$G" "$AIBOOT_WORK/shim/install"
   export PATH=$AIBOOT_WORK/shim:$PATH
 fi
+# Buildroot refuses a PATH with spaces. WSL appends the Windows PATH (/mnt/c/Program Files/...), so drop
+# every entry with a space for this build only.
+case $PATH in *" "*)
+  PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v ' ' | paste -sd: -); export PATH
+  echo "build.sh: removed PATH entries containing spaces (WSL adds the Windows PATH)" ;;
+esac
 # Buildroot refuses to run configure as root unless told otherwise.
 [ "$(id -u)" = 0 ] && export FORCE_UNSAFE_CONFIGURE=1
 
