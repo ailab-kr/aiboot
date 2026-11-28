@@ -173,6 +173,13 @@ The boot now also:
 - takes a partition only when it holds a `.gguf`, and waits for USB sticks (up to 15 s while a USB
   mass-storage device has no disk yet).
 - `build.sh` reconfigures the kernel when `kernel.fragment` changed since the last build.
+- The kernel has a built-in command line `console=tty0 console=ttyS0,115200`: the EFI file gets no arguments
+  from the firmware, and the `[aiboot]` lines now reach both the screen and a serial port.
+- `make-disks.sh` sizes model partitions for large models (ext4 `-m 0 -N 128`, 3 % + 128 MB) and uses scratch
+  space under `$AIBOOT_WORK` (a 2.4 GB model did not fit the old size, nor `/tmp` as a 3.4 GB tmpfs).
+
+`efi-disk.img` with Qwen3-4B Q4_K_M (2.8 GB), booted as a USB stick under OVMF (`../common/boot_usb_qemu.sh`):
+`/health` 15.1 s after QEMU start, firmware included; the model came from `/dev/sda2`; 28.5 tok/s on 8 vCPU.
 
 ## Not verified yet
 
