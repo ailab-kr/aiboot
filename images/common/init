@@ -1,0 +1,196 @@
+#!/bin/sh
+# PID 1 of the RAM-boot images (images/nvidia and images/unified), following docs/contract.md.
+#
+# Picks the GPU path from the PCI display-class vendor ID and uses only the parts the image contains:
+#   10de NVIDIA -> nvidia-open modules + NVIDIA Vulkan ICD + Vulkan llama-server
+#                  (aiengine=opencuda: the OpenCuda llama-server instead, if the image has it)
+#   1002 AMD    -> amdgpu (+ dependencies) + Mesa RADV + Vulkan llama-server     (unified image only)
+#   8086 Intel  -> xe / i915 + Mesa ANV + Vulkan llama-server                    (unified image only)
+#   none/other  -> Vulkan llama-server, which falls back to the CPU
+#
+# Boot log: one "[aiboot] <uptime>s <stage> key=value ..." line per stage on the console. Server output goes to
+# /var/log/llama-server.log; once the server listens, its device and offload lines are copied to the console.
+# Kernel arguments: aiforce=cpu|lvp, aiengine=opencuda, aictx=<tokens>, aikey=<key> (only when /models/aikey
+# does not exist), aicollect=1, aishell=1. The key is never printed.
+# Model: the first *.gguf in /models, packed into the initramfs or on a partition that holds one (a partition
+# wins; USB and NVMe disks are waited for). Network: DHCP on the first wired interface that gets a lease.
+PATH=/bin:/sbin:/usr/bin:/usr/sbin; export PATH
+# Only /bin/busybox and /bin/sh exist in the image: mount /proc first (the applet installer needs it), then
+# link every applet, so that collect.sh and everything below finds its commands.
+B=/bin/busybox
+$B mount -t proc proc /proc; $B mount -t sysfs sys /sys; $B mount -t devtmpfs dev /dev
+$B --install -s /bin
+mkdir -p /run /var/log /tmp /models; mount -t tmpfs tmpfs /run; mount -t tmpfs tmpfs /tmp
+export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu HOME=/tmp
+LOG=/var/log/llama-server.log; PORT=8080; ICD=/usr/share/vulkan/icd.d
+
+say() { echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s $*" > /dev/console; }
+# Settings: kernel arguments first, then the words of aiboot.txt on the stick's FAT partition (read in the model
+# stage below; the file can be edited on any OS). Example line: aicollect=1 aictx=8192
+SETTINGS=
+arg() { for w in $(cat /proc/cmdline) $SETTINGS; do case "$w" in "$1="*) echo "${w#*=}"; return ;; esac; done; }
+load_settings() {  # first FAT partition with an aiboot.txt -> $SETTINGS, $SDEV (no subshell: sets globals)
+  mkdir -p /mnt/esp
+  for d in /dev/sd[a-z][0-9]* /dev/vd[a-z][0-9]* /dev/nvme[0-9]n[0-9]p[0-9]* /dev/sd[a-z] /dev/vd[a-z]; do
+    [ -b "$d" ] || continue
+    mount -t vfat -o ro "$d" /mnt/esp 2>/dev/null || continue
+    if [ -f /mnt/esp/aiboot.txt ]; then
+      SETTINGS=$(sed 's/#.*//' /mnt/esp/aiboot.txt | tr '\r\n' '  '); umount /mnt/esp; SDEV=$d; return
+    fi
+    umount /mnt/esp
+  done
+}
+say "userspace"
+
+# --- gpu
+GPU=none ID=
+for d in /sys/bus/pci/devices/*; do
+  case "$(cat "$d/class")" in 0x03*) ;; *) continue ;; esac
+  v=$(cat "$d/vendor"); i="${v#0x}:$(sed 's/^0x//' "$d/device")"
+  case "$v" in
+    0x10de) GPU=nvidia ID=$i ;;
+    0x1002) [ "$GPU" = none ] || [ "$GPU" = other ] && { GPU=amd ID=$i; } ;;
+    0x8086) [ "$GPU" = none ] || [ "$GPU" = other ] && { GPU=intel ID=$i; } ;;
+    *)      [ "$GPU" = none ] && { GPU=other ID=$i; } ;;
+  esac
+done
+# Test hook: aigpu=nvidia|amd|intel|none takes that vendor's path whatever the PCI bus says (QEMU cannot show an
+# NVIDIA or Intel display device; ati-vga shows a real AMD vendor ID).
+case "$(arg aigpu)" in nvidia|amd|intel|none) GPU=$(arg aigpu); ID="$ID forced=1" ;; esac
+say "gpu vendor=$GPU${ID:+ id=$ID}"
+
+# --- driver
+FORCE=$(arg aiforce)
+loaded=none note=
+case $GPU in
+  nvidia) if [ -e /lib/modules/nv/nvidia.ko ]; then
+            # Without an NVIDIA GPU, nvidia.ko passes the signature check and then refuses with ENODEV.
+            if e=$(insmod /lib/modules/nv/nvidia.ko 2>&1) && insmod /lib/modules/nv/nvidia-uvm.ko; then loaded=nvidia
+            else case "$e" in *"No such device"*) note=" insmod=nodev" ;; *) note=" insmod=error" ;; esac; echo "$e"; fi
+          fi ;;
+  amd)    if [ -s /etc/amdgpu.order ]; then
+            for m in $(cat /etc/amdgpu.order); do insmod "$m" 2>/dev/null; done; loaded=amdgpu
+          fi ;;
+  intel)  if [ -s /etc/xe.order ]; then
+            for m in $(cat /etc/xe.order) $(cat /etc/i915.order); do insmod "$m" 2>/dev/null; done; loaded=xe,i915
+          fi ;;
+esac
+n=0   # amdgpu/xe bind asynchronously (firmware); wait a little for the device node
+while [ "$loaded" != none ] && [ $n -lt 50 ] && ! ls /dev/dri/renderD* /dev/nvidia0 >/dev/null 2>&1; do
+  sleep 0.1; n=$((n + 1))
+done
+ok=0; ls /dev/dri/renderD* /dev/nvidia0 >/dev/null 2>&1 && ok=1
+say "driver ok=$ok loaded=$loaded$note"
+
+# --- storage and wired-network drivers (modules in the Ubuntu kernel; see hw_parts.sh)
+for m in $(cat /etc/storage.order /etc/net.order 2>/dev/null); do insmod "$m" 2>/dev/null; done
+
+# --- net: DHCP on the first wired interface that gets a lease (a PC can have several ports)
+mkdir -p /usr/share/udhcpc
+cat > /usr/share/udhcpc/default.script <<'EOF'
+#!/bin/sh
+case "$1" in
+  deconfig) ip addr flush dev "$interface"; ip link set "$interface" up ;;
+  bound|renew)
+    ip addr flush dev "$interface"; ip addr add "$ip/${mask:-24}" dev "$interface"
+    [ -n "$router" ] && { ip route del default 2>/dev/null; ip route add default via "${router%% *}" dev "$interface"; }
+    : > /etc/resolv.conf; for s in $dns; do echo "nameserver $s" >> /etc/resolv.conf; done ;;
+esac
+EOF
+chmod +x /usr/share/udhcpc/default.script
+ip link set lo up
+n=0; while [ $n -lt 30 ] && ! ls /sys/class/net | grep -qvx lo; do sleep 0.1; n=$((n + 1)); done   # NIC probe
+# A wired link needs 1-4 s to come up after the port is enabled: wait (up to 6 s) for a carrier, then ask for
+# a lease on the ports that have one (on all ports when none reports a carrier).
+IFS_ALL=$(ls /sys/class/net | grep -vx lo)
+for i in $IFS_ALL; do ip link set "$i" up 2>/dev/null; done
+carrier() { for i in $IFS_ALL; do [ "$(cat /sys/class/net/$i/carrier 2>/dev/null)" = 1 ] && echo "$i"; done; }
+n=0; while [ $n -lt 60 ] && [ -z "$(carrier)" ]; do sleep 0.1; n=$((n + 1)); done
+try=$(carrier); [ -n "$try" ] || try=$IFS_ALL
+dh=fail ip= ifc=
+for i in $try; do
+  if udhcpc -i "$i" -n -q -t 4 -T 1 -s /usr/share/udhcpc/default.script >/dev/null 2>&1; then
+    ip=$(ip -4 addr show "$i" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1); dh=ok ifc=$i; break
+  fi
+done
+say "net ip=${ip:-none} dhcp=$dh${ifc:+ if=$ifc} ifaces=$(echo $IFS_ALL | tr ' ' ',') link=$(carrier | tr '\n' ',' | sed 's/,$//')"
+
+# --- model: a partition holding a *.gguf wins over one packed into the initramfs. A USB stick shows up as a
+# disk a few seconds after usb-storage loads: while a USB mass-storage interface has no disk yet, wait (up to
+# 15 s); otherwise look for 1 s. Partitions without a .gguf (for example the Windows disk of the same PC) are
+# mounted read-only and released.
+usb_pending() {
+  for f in /sys/bus/usb/devices/*/bInterfaceClass; do
+    [ "$(cat "$f" 2>/dev/null)" = 08 ] && ! ls /sys/block | grep -q '^sd' && return 0
+  done; return 1
+}
+from=initramfs
+mkdir -p /mnt/probe
+scan_disks() {
+  for d in /dev/vd[a-z] /dev/vd[a-z][0-9]* /dev/sd[a-z] /dev/sd[a-z][0-9]* /dev/nvme[0-9]n[0-9] /dev/nvme[0-9]n[0-9]p[0-9]*; do
+    [ -b "$d" ] || continue
+    if mount -o ro "$d" /mnt/probe 2>/dev/null; then
+      if ls /mnt/probe/*.gguf >/dev/null 2>&1; then umount /mnt/probe; mount -o ro "$d" /models; from=disk DEV=$d; return 0; fi
+      umount /mnt/probe
+    fi
+  done; return 1
+}
+n=0
+until scan_disks; do
+  [ $n -ge 150 ] && break
+  # no USB disk pending any more: one last look 0.5 s later (a disk that just appeared, its partitions)
+  if [ $n -ge 10 ] && ! usb_pending; then sleep 0.5; scan_disks; break; fi
+  sleep 0.1; n=$((n + 1))
+done
+M=$(ls /models/*.gguf 2>/dev/null | head -1)
+SDEV=; load_settings
+[ -n "$SDEV" ] && say "settings file=aiboot.txt dev=$SDEV words=$(echo $SETTINGS | wc -w)"
+FORCE=$(arg aiforce)
+if [ -z "$M" ]; then say "model file=none"; while true; do sleep 3600; done; fi
+say "model file=$(basename "$M") from=$from${DEV:+ dev=$DEV}"
+
+# --- server
+engine=vulkan BIN=/bin/llama-server-vk
+case $GPU in
+  nvidia) if [ "$(arg aiengine)" = opencuda ] && [ -x /bin/llama-server-cuda ] || [ ! -x /bin/llama-server-vk ]; then
+            engine=opencuda BIN=/bin/llama-server-cuda
+          else export VK_ICD_FILENAMES=$ICD/nvidia_icd.json; fi ;;
+  amd)    [ -e $ICD/radeon_icd.json ] && export VK_ICD_FILENAMES=$ICD/radeon_icd.json ;;
+  intel)  [ -e $ICD/intel_icd.json ] && export VK_ICD_FILENAMES=$ICD/intel_icd.json ;;
+esac
+if [ "$FORCE" = lvp ] && [ -e $ICD/lvp_icd.json ]; then
+  engine=lavapipe BIN=/bin/llama-server-vk; export VK_ICD_FILENAMES=$ICD/lvp_icd.json GGML_VK_VISIBLE_DEVICES=0
+fi
+# -lv 4: newer llama.cpp prints the device list and the model buffer placement only at this verbosity
+set -- -m "$M" --alias "$(basename "$M" .gguf)" --host 0.0.0.0 --port $PORT -np 1 --no-webui -lv 4 \
+  -c "$(arg aictx | grep -E '^[0-9]+$' || echo 4096)"
+if [ "$FORCE" = cpu ]; then set -- "$@" -ngl 0; engine=cpu; else set -- "$@" -ngl 99; fi
+auth=none
+if [ -s /models/aikey ]; then set -- "$@" --api-key-file /models/aikey; auth=file
+elif [ -n "$(arg aikey)" ]; then   # keep the key out of the process arguments: a 0600 file on tmpfs
+    (umask 077; arg aikey > /run/aikey); set -- "$@" --api-key-file /run/aikey; auth=cmdline
+fi
+"$BIN" "$@" > "$LOG" 2>&1 &
+PID=$!
+say "server engine=$engine port=$PORT auth=$auth pid=$PID log=$LOG"
+
+# --- aishell=1: a root shell on the screen (tty1), for diagnosis
+if [ "$(arg aishell)" = 1 ] && [ -c /dev/tty1 ]; then
+  ( while true; do setsid sh -c 'exec sh -l < /dev/tty1 > /dev/tty1 2>&1'; sleep 1; done ) &
+fi
+
+# --- copy the lines that prove (or disprove) GPU use to the console; aicollect=1 adds collect.sh's report
+max=300; [ "$(arg aicollect)" = 1 ] && max=60
+# Ask the server itself rather than matching a log message (its wording changes between llama.cpp versions).
+healthy() { wget -q -T 2 -O - "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q ok; }
+n=0
+while [ $n -lt $max ] && kill -0 $PID 2>/dev/null && ! healthy; do
+  sleep 1; n=$((n + 1))
+done
+grep -aE 'common_param:   - |model buffer size|ggml_vulkan: [0-9]+ =|ggml_vulkan: Found|no usable GPU|no devices found|offloaded [0-9]+/[0-9]+ layers|using device|CUDA[0-9]|error|failed' "$LOG" \
+  | grep -vE 'buffer size = +0\.[0-9]+ MiB' | head -12 | while IFS= read -r l; do say "llama $l"; done
+say "ready $(healthy && echo ok=1 || echo ok=0) after=${n}s"
+if [ "$(arg aicollect)" = 1 ] && [ -x /usr/bin/collect.sh ]; then
+  say "collect begin"; /usr/bin/collect.sh "$LOG" > /dev/console 2>&1; say "collect end"
+fi
+while true; do sleep 3600; done

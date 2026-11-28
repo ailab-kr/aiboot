@@ -56,14 +56,33 @@ The v2 layout (OpenCuda only, measured 2026-11-28 in QEMU/KVM on a WSL2 host, no
 - QEMU start → `/health`: 2.6 s at 3 GB and 4 GB RAM (kernel and initrd loaded directly by QEMU, so no
   firmware, GRUB or USB read time). 2 GB fails: unpacking the initramfs needs the compressed and the unpacked copy
   in memory at once.
-- `nvidia.ko` passes the signature check and loads; with no GPU it reports `NVRM: No NVIDIA GPU found` and
-  `llama-server` falls back to the CPU (48.9 tok/s on 4 vCPU).
+- With no GPU, `nvidia.ko` passes the signature check and then refuses to load ("No such device"; earlier
+  notes said it loads, which the console of the 2026-11-28 rebuild does not show). `llama-server` falls back to
+  the CPU (48.9 tok/s on 4 vCPU in the v2 layout).
 - ISO (grub-mkrescue, 772 MB) booted as a CD (BIOS): `/health` after 51 s, almost all of it GRUB reading the
   initramfs through BIOS calls.
 - A CPU-only variant (no NVIDIA parts, 624 MB): 1.4–1.6 s, works with 2 GB.
 
-The Vulkan-default image has **not been rebuilt and booted yet** (the scripts were changed and syntax-checked; the
-NVIDIA Vulkan part list was checked against the extracted package).
+The Vulkan-default image (rebuilt 2026-11-28 on the mini PC, QEMU/KVM nested in WSL2, 4 GB, 4 vCPU, no GPU):
+
+| Part | Size |
+|---|---:|
+| `nvidia.ko` + `nvidia-uvm.ko` | 25 MB |
+| GSP firmware (ga10x) | 82 MB |
+| NVIDIA Vulkan ICD and helpers, Vulkan loader, glibc | 177 MB |
+| `llama-server` (Vulkan build, llama.cpp 0fb8f15) | 60 MB |
+| Qwen3-0.6B Q8_0 | 610 MB |
+| initramfs, zstd | 764 MB |
+
+`../common/test_matrix.sh` (see [the unified image](../unified/README.md#basic-functions-checked-in-qemu-2026-11-28-test_matrixsh-4-gb-4-vcpu-no-gpu)):
+15 of 15 scenarios as expected (no lavapipe in this image), including the model on a USB stick and on an NVMe
+disk and two Intel NIC models. QEMU start to `/health` 4.0–6.4 s, CPU generation 68.9–72.4 tok/s. The image also
+carries the storage and wired-NIC drivers and Realtek NIC firmware of `../common/hw_parts.sh` (765 MB zstd). With `aigpu=nvidia` the console shows `driver ok=0 loaded=none insmod=nodev` and the server
+falls back to the CPU.
+
+`init` is now [`../common/init`](../common/init), shared with the unified image: `[aiboot]` stage lines, DHCP on
+eth0, the model under `/models/`, `--alias`, `aictx=`, `aikey=` (file `/models/aikey` first), `aicollect=1`,
+`aishell=1`, server output in `/var/log/llama-server.log`.
 
 ## Not verified yet
 
@@ -72,8 +91,7 @@ NVIDIA Vulkan part list was checked against the extracted package).
 - **The exact NVIDIA Vulkan file list.** It was read from the extracted `libnvidia-gl` package and `ldd`; libraries
   the driver opens with `dlopen` may be missing, and `libnvidia-eglcore` (39 MB) was left out on the guess that
   Vulkan compute does not need it.
-- The Vulkan-default image itself: rebuild, QEMU boot, size.
 - USB boot on a physical machine; GSP load and GPU initialisation on a real GPU inside this image.
 - Module loading with Secure Boot on (the modules are Canonical-signed, but the ISO's GRUB EFI is not signed).
-- Networking on real hardware (`init` sets the QEMU user-network address; replace with DHCP).
+- DHCP on real hardware (QEMU's user network only).
 - Redistribution terms of the NVIDIA files: none of them may be committed or published from this repository.
