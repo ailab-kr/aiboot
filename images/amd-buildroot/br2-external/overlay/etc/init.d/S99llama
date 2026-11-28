@@ -72,12 +72,14 @@ start() {
   name=$(basename "$M" .gguf)
   say "model file=$(basename "$M") from=$from"
 
-  set -- -m "$M" --alias "$name" --host 0.0.0.0 --port "$PORT" -c "$(arg aictx | grep -E '^[0-9]+$' || echo 4096)"
+  # -lv 4: newer llama.cpp prints the device list and the model buffer placement only at this verbosity
+  set -- -m "$M" --alias "$name" --host 0.0.0.0 --port "$PORT" -lv 4 -c "$(arg aictx | grep -E '^[0-9]+$' || echo 4096)"
   engine=vulkan
   if [ "$(arg aiforce)" = cpu ]; then set -- "$@" -ngl 0; engine=cpu; else set -- "$@" -ngl 99; fi
   auth=none
   if [ -s /models/aikey ]; then set -- "$@" --api-key-file /models/aikey; auth=file
-  elif [ -n "$(arg aikey)" ]; then set -- "$@" --api-key "$(arg aikey)"; auth=cmdline
+  elif [ -n "$(arg aikey)" ]; then   # keep the key out of the process arguments: a 0600 file on tmpfs
+    (umask 077; arg aikey > /run/aikey); set -- "$@" --api-key-file /run/aikey; auth=cmdline
   fi
 
   HOME=/tmp start-stop-daemon -S -b -m -p /run/llama.pid -x /bin/sh -- \
@@ -92,14 +94,16 @@ start() {
   (
     trap '' HUP
     max=300; [ "$(arg aicollect)" = 1 ] && max=60
+    # Ask the server itself rather than matching a log message (the wording changes between llama.cpp versions).
+    healthy() { wget -q -T 2 -O - "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q ok; }
     n=0; pid=$(cat /run/llama.pid 2>/dev/null)
-    while [ $n -lt $max ] && kill -0 "$pid" 2>/dev/null && ! grep -q 'server is listening' "$LOG" 2>/dev/null; do
+    while [ $n -lt $max ] && kill -0 "$pid" 2>/dev/null && ! healthy; do
       sleep 1; n=$((n + 1))
     done
     echo > /dev/console   # the serial getty's "login:" prompt has no newline
-    grep -aE 'ggml_vulkan: [0-9]+ =|ggml_vulkan: Found|no usable GPU|no devices found|offloaded [0-9]+/[0-9]+ layers|using device|error|failed' "$LOG" \
-      | head -8 | while IFS= read -r l; do say "llama $l"; done
-    say "ready $(grep -q 'server is listening' "$LOG" && echo ok=1 || echo ok=0)"
+    grep -aE 'common_param:   - |model buffer size|ggml_vulkan: [0-9]+ =|ggml_vulkan: Found|no usable GPU|no devices found|offloaded [0-9]+/[0-9]+ layers|using device|error|failed' "$LOG" \
+      | head -12 | while IFS= read -r l; do say "llama $l"; done
+    say "ready $(healthy && echo ok=1 || echo ok=0) after=${n}s"
     if [ "$(arg aicollect)" = 1 ]; then
       say "collect begin"
       /usr/bin/collect.sh "$LOG" > /dev/console 2>&1

@@ -78,7 +78,8 @@ All output goes to `build/` (git-ignored), or to `$AIBOOT_WORK` if set.
 - **API key.** A non-empty file `aikey` next to the model (`/models/aikey`) is
   read with `--api-key-file`, and wins over `aikey=`. The key is never
   printed; the `server` line says `auth=file|cmdline|none`. A key given as
-  `aikey=` stays readable in `/proc/cmdline`.
+  `aikey=` stays readable in `/proc/cmdline`; it is written to `/run/aikey` (mode 0600, RAM) and passed with
+  `--api-key-file`, so it is not in the server's process arguments.
 - **Shells.** The serial console (ttyS0) still logs `root` in without a
   password (Buildroot's default getty). The screen has a shell only with
   `aishell=1`.
@@ -171,5 +172,7 @@ kernel starts.
   exercised with `vda` and `vda2`.
 - The `gpu vendor=amd` and `driver ok=1` lines, the 5 s wait for the render
   node, and the `ggml_vulkan` lines: only seen with QEMU's VGA (no GPU).
+- Whether to keep the serial console's password-less `root` login (Buildroot's default getty on ttyS0) is
+  still open; on a machine with a serial port it is the same question as the screen shell.
 - DHCP on real hardware: QEMU's user network only. On a machine without a
   DHCP answer, S40network may delay the boot before `S99llama` runs.

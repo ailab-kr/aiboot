@@ -30,6 +30,9 @@ for R in $(seq 1 "$RUNS"); do
     -nographic -no-reboot > "$L/boot-$MODE-$R.log" 2>&1 &
   QP=$!
   echo "$MODE run $R: $(python3 -I "$SMOKE" --url "http://127.0.0.1:$PORT" --wait 300 ${KEY:+--api-key "$KEY"} --json)"
+  # let init print its "ready" line (and the collect report with aicollect=1) before QEMU is stopped
+  want='\[aiboot\] [0-9.]+s ready'; case " $CMD " in *" aicollect=1 "*) want='\[aiboot\] [0-9.]+s collect end' ;; esac
+  for _ in $(seq 1 30); do grep -aqE "$want" "$L/boot-$MODE-$R.log" && break; sleep 1; done
   kill $QP 2>/dev/null; wait $QP 2>/dev/null
 done
 grep -a '\[aiboot\]' "$L/boot-$MODE-1.log" | head -20
