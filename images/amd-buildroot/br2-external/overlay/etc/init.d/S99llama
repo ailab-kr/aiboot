@@ -17,12 +17,25 @@ PORT=8080
 
 say() { echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s $*" > /dev/console; }
 
-arg() {  # value of kernel argument $1, empty when absent
-  for w in $(cat /proc/cmdline); do
+# Settings: kernel arguments first, then the words of aiboot.txt on the stick's FAT partition (the EFI file takes
+# no arguments; the file can be edited on any OS). Example line: aicollect=1 aictx=8192
+SETTINGS=
+arg() {  # value of setting $1, empty when absent
+  for w in $(cat /proc/cmdline) $SETTINGS; do
     case "$w" in "$1="*) echo "${w#*=}"; return ;; esac
   done
 }
-
+load_settings() {  # first FAT partition with an aiboot.txt -> $SETTINGS, $SDEV (sets globals: no subshell)
+  mkdir -p /mnt/esp
+  for d in /dev/sd[a-z][0-9]* /dev/vd[a-z][0-9]* /dev/nvme[0-9]n[0-9]p[0-9]* /dev/sd[a-z] /dev/vd[a-z]; do
+    [ -b "$d" ] || continue
+    mount -t vfat -o ro "$d" /mnt/esp 2>/dev/null || continue
+    if [ -f /mnt/esp/aiboot.txt ]; then
+      SETTINGS=$(sed 's/#.*//' /mnt/esp/aiboot.txt | tr '\r\n' '  '); umount /mnt/esp; SDEV=$d; return
+    fi
+    umount /mnt/esp
+  done
+}
 gpu_stage() {
   vendor=none id=
   for d in /sys/bus/pci/devices/*; do
@@ -105,6 +118,9 @@ start() {
   done
   M=$(ls /models/*.gguf 2>/dev/null | head -1)
   [ -z "$M" ] && { say "model file=none"; exit 1; }
+  SDEV=; load_settings
+  [ -n "$SDEV" ] && say "settings file=aiboot.txt dev=$SDEV words=$(echo $SETTINGS | wc -w)"
+  (umask 077; echo "$SETTINGS" > /run/aiboot.args)   # for /usr/libexec/aishell; may hold a key, so 0600
   name=$(basename "$M" .gguf)
   say "model file=$(basename "$M") from=$from${DEV:+ dev=$DEV}"
 

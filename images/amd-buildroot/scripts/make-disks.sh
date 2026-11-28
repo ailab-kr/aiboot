@@ -39,6 +39,16 @@ case "${1:-}" in efi)
   mkfs.vfat -F 32 -n AIBOOT -C "$S/esp.img" 65536 >/dev/null
   mmd -i "$S/esp.img" ::/EFI ::/EFI/BOOT
   mcopy -i "$S/esp.img" "$I/bzImage" ::/EFI/BOOT/BOOTX64.EFI
+  cat > "$S/aiboot.txt" <<'EOF'
+# aiboot settings. Words on lines that are not comments are read at boot; kernel arguments win.
+# Edit this file on any computer (this partition is FAT). Examples:
+#   aicollect=1      print the evidence report on the screen once the server is up
+#   aictx=8192       context size in tokens (default 4096)
+#   aiforce=cpu      do not use the GPU
+#   aishell=1        a root shell on the screen (whoever is at the screen becomes root)
+#   aikey=<key>      require this API key (anyone holding the stick can read it)
+EOF
+  mcopy -i "$S/esp.img" "$S/aiboot.txt" ::/aiboot.txt   # settings read by S99llama (the EFI file takes no arguments)
   dd if="$S/esp.img" of=efi-disk.img bs=512 seek=2048 conv=notrunc status=none
   P=$(sgdisk -i 2 efi-disk.img | awk '/First sector/{print $3}')
   L=$(sgdisk -i 2 efi-disk.img | awk '/Last sector/{print $3}')

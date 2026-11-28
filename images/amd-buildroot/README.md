@@ -80,6 +80,9 @@ All output goes to `build/` (git-ignored), or to `$AIBOOT_WORK` if set.
   printed; the `server` line says `auth=file|cmdline|none`. A key given as
   `aikey=` stays readable in `/proc/cmdline`; it is written to `/run/aikey` (mode 0600, RAM) and passed with
   `--api-key-file`, so it is not in the server's process arguments.
+- **Settings file.** The EFI file takes no arguments from the firmware, so the same words can be written in
+  `aiboot.txt` on the stick's ESP (FAT; `make-disks.sh efi` writes a commented template). Kernel arguments win.
+  Checked under OVMF with `aicollect=1 aictx=2048`. The image boots with 768 MB of RAM (0.6B model on a disk).
 - **Shells.** The serial console (ttyS0) still logs `root` in without a
   password (Buildroot's default getty). The screen has a shell only with
   `aishell=1`.
