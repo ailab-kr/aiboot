@@ -9,6 +9,8 @@
 | `init` | PID 1 of the NVIDIA and unified images, following [`docs/contract.md`](../../docs/contract.md) |
 | `boot_qemu.sh` | boot one image in QEMU/KVM and check it with [`tools/smoke.py`](../../tools/smoke.py) |
 | `test_matrix.sh` | boot one image through every path QEMU can reach without a GPU and check each one |
+| `make_usb.sh` | UEFI USB disk image **file**: GPT, FAT32 ESP with a standalone GRUB + kernel + initramfs, optional ext4 model partition (never writes to a device) |
+| `boot_usb_qemu.sh` | boot a disk image file the way a PC boots a stick: OVMF firmware, the image as a USB mass-storage device |
 | `make_iso.sh` | BIOS + UEFI ISO around a kernel and an initramfs (never writes to a device) |
 
 The AMD Buildroot image has its own init (`../amd-buildroot/br2-external/overlay/etc/init.d/S99llama`) that
@@ -27,6 +29,17 @@ follows the same contract; `test_matrix.sh` checks it too.
    output in `/var/log/llama-server.log`;
 8. `llama` lines (device list, offload, buffer placement) and `ready ok=1` on the console once `/health` answers;
    with `aicollect=1`, the `collect.sh` report.
+
+## A stick for a physical PC
+
+```sh
+bash make_usb.sh "$WORK/initrd_uni.zst" "$WORK/aiboot-unified.img" [model.gguf]   # file only
+bash boot_usb_qemu.sh "$WORK/aiboot-unified.img" 4G 4                             # firmware -> /health
+```
+
+Writing the file to a stick erases the stick and is done by hand (dd, Rufus, balenaEtcher). GRUB and the AMD
+EFI file are not signed: Secure Boot must be off. For the AMD image the same layout comes from
+`../amd-buildroot/scripts/make-disks.sh efi`.
 
 ## Checking an image without a GPU
 

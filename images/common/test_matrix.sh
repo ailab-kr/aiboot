@@ -58,12 +58,12 @@ EOF
 # model disks for the storage scenarios: one holding the model under another name, one without any .gguf
 DISK=$WORK/matrix/disk-model.img EMPTY=$WORK/matrix/disk-empty.img
 if [ ! -s "$DISK" ]; then
-  S=$(mktemp -d); M0=$(ls "$WORK"/models/*.gguf | head -1)
+  S=$(mktemp -d "$WORK/.matrix.XXXXXX"); M0=$(ls "$WORK"/models/*.gguf | head -1)   # not /tmp: often a small tmpfs
   ln "$M0" "$S/disk-$(basename "$M0")" 2>/dev/null || cp "$M0" "$S/disk-$(basename "$M0")"
-  truncate -s $(( $(stat -c %s "$M0") / 1048576 + 64 ))M "$DISK"; mkfs.ext4 -q -d "$S" "$DISK"; rm -rf "$S"
+  truncate -s $(( $(stat -c %s "$M0") / 1048576 * 103 / 100 + 128 ))M "$DISK"; mkfs.ext4 -q -m 0 -N 128 -d "$S" "$DISK"; rm -rf "$S"
 fi
 if [ ! -s "$EMPTY" ]; then
-  S=$(mktemp -d); echo "not a model" > "$S/readme.txt"; truncate -s 16M "$EMPTY"; mkfs.ext4 -q -d "$S" "$EMPTY"; rm -rf "$S"
+  S=$(mktemp -d "$WORK/.matrix.XXXXXX"); echo "not a model" > "$S/readme.txt"; truncate -s 16M "$EMPTY"; mkfs.ext4 -q -d "$S" "$EMPTY"; rm -rf "$S"
 fi
 [ $AMDPARTS = 1 ] && AL=amdgpu IL=xe,i915 || AL=none IL=none
 grep -qx 'lib/modules/nv/nvidia.ko' "$OUT/files.txt" && NN=" insmod=nodev" || NN=""

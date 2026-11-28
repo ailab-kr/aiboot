@@ -171,7 +171,7 @@ while [ $n -lt $max ] && kill -0 $PID 2>/dev/null && ! healthy; do
   sleep 1; n=$((n + 1))
 done
 grep -aE 'common_param:   - |model buffer size|ggml_vulkan: [0-9]+ =|ggml_vulkan: Found|no usable GPU|no devices found|offloaded [0-9]+/[0-9]+ layers|using device|CUDA[0-9]|error|failed' "$LOG" \
-  | head -12 | while IFS= read -r l; do say "llama $l"; done
+  | grep -vE 'buffer size = +0\.[0-9]+ MiB' | head -12 | while IFS= read -r l; do say "llama $l"; done
 say "ready $(healthy && echo ok=1 || echo ok=0) after=${n}s"
 if [ "$(arg aicollect)" = 1 ] && [ -x /usr/bin/collect.sh ]; then
   say "collect begin"; /usr/bin/collect.sh "$LOG" > /dev/console 2>&1; say "collect end"
