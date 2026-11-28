@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """smoke: one check for every aiboot target.
 
-    smoke.py [--url http://127.0.0.1:8080] [--wait 60] [--api-key KEY] [--ko] [--json]
+    smoke.py [--url http://127.0.0.1:8080] [--wait 60] [--api-key KEY] [--ko] [--strict] [--json]
 
 Works the same against the macOS service, an image booted in QEMU (through
 the forwarded port) and a machine on the network. Standard library only.
@@ -18,8 +18,12 @@ speed) when the server is llama.cpp's.
 answer contains "서울". That line is a hint about the model, not part of the
 result: a small model can fail it on a perfectly working target.
 
-Exit status: 0 when the three checks pass, 1 otherwise. --json prints one
-JSON object instead of the lines.
+Other lines of the contract are reported as warnings (a model id that is a
+path or ends in ".gguf"): the target works, but does not follow the contract
+yet. --strict makes a warning a failure.
+
+Exit status: 0 when the three checks pass (and, with --strict, there is no
+warning), 1 otherwise. --json prints one JSON object instead of the lines.
 """
 import argparse
 import json
@@ -55,11 +59,12 @@ def main(argv) -> int:
     ap.add_argument("--wait", type=float, default=0.0, help="seconds to wait for /health")
     ap.add_argument("--api-key", default="")
     ap.add_argument("--ko", action="store_true", help="also ask one Korean question")
+    ap.add_argument("--strict", action="store_true", help="contract warnings fail the check")
     ap.add_argument("--timeout", type=float, default=300.0, help="seconds for one chat request")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     base = a.url.rstrip("/")
-    out = {"url": base, "health": False, "models": [], "chat": False}
+    out = {"url": base, "health": False, "models": [], "chat": False, "warnings": []}
     start = time.time()
 
     while True:
@@ -79,6 +84,9 @@ def main(argv) -> int:
         try:
             _, r = call(base + "/v1/models", a.api_key)
             out["models"] = [m.get("id", "") for m in (r or {}).get("data", [])]
+            for mid in out["models"]:   # contract 1: a short name, never a path
+                if "/" in mid or "\\" in mid or mid.lower().endswith(".gguf"):
+                    out["warnings"].append(f"model id '{mid}' is not a short name (contract 1: use --alias)")
         except (OSError, ValueError) as e:
             out["models_error"] = str(e)
         try:   # llama.cpp only
@@ -108,7 +116,7 @@ def main(argv) -> int:
             except (OSError, ValueError, KeyError) as e:
                 out["ko_error"] = str(e)
 
-    out["pass"] = bool(out["health"] and out["models"] and out["chat"])
+    out["pass"] = bool(out["health"] and out["models"] and out["chat"] and not (a.strict and out["warnings"]))
     if a.json:
         print(json.dumps(out, ensure_ascii=False))
     else:

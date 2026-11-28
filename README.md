@@ -29,6 +29,10 @@ Measurements and their conditions: [docs/results/2026-11-28.md](docs/results/202
 - No image has been booted from USB on a physical machine.
 - No image has run inference on a GPU: QEMU had no GPU, so the server fell
   back to the CPU in every boot test.
+- The NVIDIA and unified image scripts on `main` were changed to use Vulkan
+  on NVIDIA after the timings above; the images have not been rebuilt or
+  booted since. The NVIDIA Vulkan driver was measured on Windows only, never
+  on Linux.
 - Secure Boot: the images are unsigned and need it turned off.
 - Redistribution terms of the NVIDIA driver, firmware and of each model have
   not been reviewed. This repository ships none of them.

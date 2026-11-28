@@ -5,7 +5,7 @@ one client configuration work everywhere: a boot image in QEMU, the same
 image on a machine, the macOS service.
 
 Sections 1 to 5 are the target. "Must" lines are checked by
-`tools/smoke.py`. The boot log format and the kernel arguments are not all
+`tools/smoke.py` (the model id as a warning, a failure with `--strict`). The boot log format and the kernel arguments are not all
 implemented yet: section 6 lists where today's targets differ.
 
 ## 1. API
@@ -25,14 +25,17 @@ implemented yet: section 6 lists where today's targets differ.
 - A boot image listens on all interfaces: it has no other way to be used.
   Anyone on the same network can then use it. Until an API key is part of
   the image (kernel argument `aikey=`, passed to `llama-server --api-key`),
-  an image belongs on a trusted network only.
+  an image belongs on a trusted network only. On a machine outside the lab
+  a key is the expected setting, not an extra.
 - The key never appears in the boot log. A key given as a kernel argument
   stays readable in `/proc/cmdline` by anyone with a shell on the machine; a
   file next to the model (`/models/aikey`) is the alternative to settle on.
 - No shell by default. Today the AMD image logs `root` in on the serial
   console without a password (Buildroot's default) and has no shell on the
-  screen; the unified and NVIDIA images have none at all. A shell for
-  diagnosis is opened only by a kernel argument (`aishell=1`).
+  screen; the unified and NVIDIA images have none at all. Evidence of a boot
+  is gathered without a shell (`aicollect=1`, section 4). Open: whether a
+  diagnosis shell is a kernel argument (`aishell=1`) or only a test build
+  option; either way it is a root shell for whoever stands at the console.
 - The macOS service listens on 127.0.0.1 only.
 - An image gets its address by DHCP on the first wired interface.
 
@@ -48,6 +51,7 @@ log is enough to see how far a boot got:
 | `userspace` | the init script started | |
 | `gpu` | display devices found on the PCI bus | `vendor=nvidia\|amd\|intel\|none`, `id=<vendor:device>` |
 | `driver` | kernel modules loaded | `ok=1\|0` |
+| `net` | address of the wired interface | `ip=<address>`, `dhcp=ok\|fail` |
 | `model` | model file chosen | `file=<name>`, `from=initramfs\|disk` |
 | `server` | llama-server started | `engine=vulkan\|opencuda\|cpu`, `port=8080` |
 
@@ -64,7 +68,8 @@ gathers.
 | `aiengine=opencuda` | on NVIDIA, the server built with OpenCuda instead of Vulkan |
 | `aikey=<key>` | require this API key |
 | `aictx=<tokens>` | context size (default 4096) |
-| `aishell=1` | a root shell on the first console, for diagnosis |
+| `aicollect=1` | after `/health` answers (or 60 s), run `collect.sh` once and print its report on the console between `[aiboot] collect begin` and `[aiboot] collect end` |
+| `aishell=1` | a root shell on the first console, for diagnosis (open, see section 2) |
 
 ## 5. Model
 
@@ -72,7 +77,7 @@ gathers.
   mounted read-only at `/models`; a partition wins.
 - No model is part of this repository or of anything it publishes.
 
-## 6. Where today's targets differ (2026-11-28)
+## 6. Where today's targets differ (2026-11-28, after pull request 5)
 
 | Item | AMD Buildroot | NVIDIA / unified | macOS |
 |---|---|---|---|
@@ -82,8 +87,10 @@ gathers.
 | DHCP | yes in QEMU (udhcpc on eth0; r8169 and igc drivers only), not checked on a machine | no: fixed QEMU address | not applicable |
 | Server output kept | no: sent to `/dev/null`, so no proof of GPU use is left | on the console | `~/Library/Logs/aiboot` |
 | Shell | `root` without a password on the serial console; none on the screen | none | not applicable |
-| `aiforce=lvp` | no | yes (unified) | not applicable |
-| `aiforce=cpu`, `aiengine=`, `aikey=`, `aictx=`, `aishell=` | no | no | not applicable |
+| `aiforce=lvp` | no | unified only | not applicable |
+| `aiengine=opencuda` | not applicable | yes, in a build made with the OpenCuda option | not applicable |
+| `aiforce=cpu`, `aikey=`, `aictx=`, `aicollect=`, `aishell=` | no | no | not applicable |
+| Tools for `collect.sh` | BusyBox with all applets | a few applets only: several sections come out empty | not applicable |
 | Context size | 4096 | 2048 | chosen at install (default 8192) |
 | Model location | `/models/*.gguf`, partition wins | `/model.gguf` in the initramfs | a path given at install |
 

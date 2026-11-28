@@ -47,7 +47,15 @@
 - [ ] 전원부터 `/health`까지의 시간은 스톱워치로 따로 잰다. `smoke.py`의 시간은
       스크립트를 시작한 때부터다.
 
-## 4. 증거 모으기 (대상 PC 안에서, 셸이 있으면)
+## 4. 증거 모으기 (대상 PC 안에서)
+
+셸 없이 하는 길(규약의 `aicollect=1`, 아직 이미지에 구현되지 않음): 부팅 인자에
+`aicollect=1`을 주면 서버가 뜬 뒤 수집 스크립트가 한 번 돌고, 결과가 화면에
+`[aiboot] collect begin`과 `[aiboot] collect end` 사이로 찍힌다.
+
+- [ ] 그 구간 전체를 사진으로 남긴다(여러 장이어도 된다).
+
+셸이 있을 때:
 
     sh /usr/bin/collect.sh /var/log/llama-server.log > report.txt
 
