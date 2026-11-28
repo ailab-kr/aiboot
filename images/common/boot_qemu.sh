@@ -3,16 +3,18 @@
 # usage: boot_qemu.sh <initrd.zst> [mem=4G] [smp=4] [extra kernel args]
 # smoke.py starts right after QEMU, so its health_seconds is QEMU start -> /health.
 # Environment: PORT (default 18080), KEY (API key for smoke.py), WAIT (seconds, default 180),
-# QEMU_EXTRA (more QEMU arguments, e.g. "-vga none -device ati-vga"), LOG (console log path).
+# QEMU_EXTRA (more QEMU arguments, e.g. "-vga none -device ati-vga"), LOG (console log path),
+# NIC (QEMU network device model, default virtio-net-pci; e1000e and igb exercise real drivers),
+# KERNEL (default $WORK/vmlinuz; the AMD Buildroot image passes its bzImage).
 # Needs: qemu-system-x86_64 with KVM (also works under WSL2 nested virtualisation), python3.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/versions.sh"
 INITRD=$1; MEM=${2:-4G}; SMP=${3:-4}; EXTRA=${4:-}; PORT=${PORT:-18080}
 LOG=${LOG:-$WORK/console_$(basename "$INITRD" .zst)_${MEM}_${SMP}.txt}
 # shellcheck disable=SC2086
-qemu-system-x86_64 -enable-kvm -cpu host -m "$MEM" -smp "$SMP" ${QEMU_EXTRA:-} -kernel "$WORK/vmlinuz" -initrd "$INITRD" \
+qemu-system-x86_64 -enable-kvm -cpu host -m "$MEM" -smp "$SMP" ${QEMU_EXTRA:-} -kernel "${KERNEL:-$WORK/vmlinuz}" -initrd "$INITRD" \
   -append "console=ttyS0 quiet rdinit=/init $EXTRA" -nographic -no-reboot \
-  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PORT-:8080 -device virtio-net-pci,netdev=n0 > "$LOG" 2>&1 &
+  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PORT-:8080 -device "${NIC:-virtio-net-pci}",netdev=n0 > "$LOG" 2>&1 &
 QP=$!
 python3 -I "$HERE/../../tools/smoke.py" --url "http://127.0.0.1:$PORT" --wait "${WAIT:-180}" \
   ${KEY:+--api-key "$KEY"} --json

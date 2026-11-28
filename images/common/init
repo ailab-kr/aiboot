@@ -12,8 +12,8 @@
 # /var/log/llama-server.log; once the server listens, its device and offload lines are copied to the console.
 # Kernel arguments: aiforce=cpu|lvp, aiengine=opencuda, aictx=<tokens>, aikey=<key> (only when /models/aikey
 # does not exist), aicollect=1, aishell=1. The key is never printed.
-# Model: the first *.gguf in /models, packed into the initramfs or on the first partition found below (a
-# partition wins). Network: DHCP on eth0 (busybox udhcpc).
+# Model: the first *.gguf in /models, packed into the initramfs or on a partition that holds one (a partition
+# wins; USB and NVMe disks are waited for). Network: DHCP on the first wired interface that gets a lease.
 PATH=/bin:/sbin:/usr/bin:/usr/sbin; export PATH
 # Only /bin/busybox and /bin/sh exist in the image: mount /proc first (the applet installer needs it), then
 # link every applet, so that collect.sh and everything below finds its commands.
@@ -68,7 +68,10 @@ done
 ok=0; ls /dev/dri/renderD* /dev/nvidia0 >/dev/null 2>&1 && ok=1
 say "driver ok=$ok loaded=$loaded$note"
 
-# --- net (DHCP on eth0)
+# --- storage and wired-network drivers (modules in the Ubuntu kernel; see hw_parts.sh)
+for m in $(cat /etc/storage.order /etc/net.order 2>/dev/null); do insmod "$m" 2>/dev/null; done
+
+# --- net: DHCP on the first wired interface that gets a lease (a PC can have several ports)
 mkdir -p /usr/share/udhcpc
 cat > /usr/share/udhcpc/default.script <<'EOF'
 #!/bin/sh
@@ -81,19 +84,53 @@ case "$1" in
 esac
 EOF
 chmod +x /usr/share/udhcpc/default.script
-ip link set lo up; ip link set eth0 up 2>/dev/null
-udhcpc -i eth0 -n -q -t 5 -T 1 -s /usr/share/udhcpc/default.script >/dev/null 2>&1 && dh=ok || dh=fail
-ip=$(ip -4 addr show eth0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)
-say "net ip=${ip:-none} dhcp=$dh"
+ip link set lo up
+n=0; while [ $n -lt 30 ] && ! ls /sys/class/net | grep -qvx lo; do sleep 0.1; n=$((n + 1)); done   # NIC probe
+# A wired link needs 1-4 s to come up after the port is enabled: wait (up to 6 s) for a carrier, then ask for
+# a lease on the ports that have one (on all ports when none reports a carrier).
+IFS_ALL=$(ls /sys/class/net | grep -vx lo)
+for i in $IFS_ALL; do ip link set "$i" up 2>/dev/null; done
+carrier() { for i in $IFS_ALL; do [ "$(cat /sys/class/net/$i/carrier 2>/dev/null)" = 1 ] && echo "$i"; done; }
+n=0; while [ $n -lt 60 ] && [ -z "$(carrier)" ]; do sleep 0.1; n=$((n + 1)); done
+try=$(carrier); [ -n "$try" ] || try=$IFS_ALL
+dh=fail ip= ifc=
+for i in $try; do
+  if udhcpc -i "$i" -n -q -t 4 -T 1 -s /usr/share/udhcpc/default.script >/dev/null 2>&1; then
+    ip=$(ip -4 addr show "$i" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1); dh=ok ifc=$i; break
+  fi
+done
+say "net ip=${ip:-none} dhcp=$dh${ifc:+ if=$ifc} ifaces=$(echo $IFS_ALL | tr ' ' ',') link=$(carrier | tr '\n' ',' | sed 's/,$//')"
 
-# --- model
+# --- model: a partition holding a *.gguf wins over one packed into the initramfs. A USB stick shows up as a
+# disk a few seconds after usb-storage loads: while a USB mass-storage interface has no disk yet, wait (up to
+# 15 s); otherwise look for 1 s. Partitions without a .gguf (for example the Windows disk of the same PC) are
+# mounted read-only and released.
+usb_pending() {
+  for f in /sys/bus/usb/devices/*/bInterfaceClass; do
+    [ "$(cat "$f" 2>/dev/null)" = 08 ] && ! ls /sys/block | grep -q '^sd' && return 0
+  done; return 1
+}
 from=initramfs
-for d in /dev/vda2 /dev/vda /dev/sda2 /dev/nvme0n1p2 /dev/sdb2; do
-  [ -b "$d" ] && mount -o ro "$d" /models 2>/dev/null && { from=disk; break; }
+mkdir -p /mnt/probe
+scan_disks() {
+  for d in /dev/vd[a-z] /dev/vd[a-z][0-9]* /dev/sd[a-z] /dev/sd[a-z][0-9]* /dev/nvme[0-9]n[0-9] /dev/nvme[0-9]n[0-9]p[0-9]*; do
+    [ -b "$d" ] || continue
+    if mount -o ro "$d" /mnt/probe 2>/dev/null; then
+      if ls /mnt/probe/*.gguf >/dev/null 2>&1; then umount /mnt/probe; mount -o ro "$d" /models; from=disk DEV=$d; return 0; fi
+      umount /mnt/probe
+    fi
+  done; return 1
+}
+n=0
+until scan_disks; do
+  [ $n -ge 150 ] && break
+  # no USB disk pending any more: one last look 0.5 s later (a disk that just appeared, its partitions)
+  if [ $n -ge 10 ] && ! usb_pending; then sleep 0.5; scan_disks; break; fi
+  sleep 0.1; n=$((n + 1))
 done
 M=$(ls /models/*.gguf 2>/dev/null | head -1)
 if [ -z "$M" ]; then say "model file=none"; while true; do sleep 3600; done; fi
-say "model file=$(basename "$M") from=$from"
+say "model file=$(basename "$M") from=$from${DEV:+ dev=$DEV}"
 
 # --- server
 engine=vulkan BIN=/bin/llama-server-vk

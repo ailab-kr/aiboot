@@ -44,10 +44,20 @@ bash ../common/test_matrix.sh "$WORK/initrd_uni.zst" 4G 4   # every path QEMU ca
 | cpu-ctx | `aiforce=cpu aictx=2048`: `-ngl 0`, context 2048 | pass |
 | key / nokey | `aikey=`: chat works with the key, 401 without | pass |
 | collect | `aicollect=1`: `collect.sh` report on the console | pass |
+| usb-disk / nvme-disk | the model on an ext4 USB stick (xhci + usb-storage) / NVMe disk: drivers load, the stick is waited for, the partition wins | pass |
+| foreign-disk | an ext4 disk without a `.gguf` (like a Windows disk): ignored, packed model used | pass |
+| nic-e1000e / nic-igb | Intel NIC models instead of virtio-net: driver modules, link wait, DHCP | pass |
 
-10 of 10 as expected. QEMU start to `/health` 2.6–11.4 s (the AMD and Intel paths spend 4–6 s loading module
-chains); CPU generation 66.8–72.8 tok/s. The lavapipe run shows the console lines a real GPU must produce on
+15 of 15 as expected (second round, after the link-wait change). QEMU start to `/health` 4.2–13.7 s (the AMD and
+Intel paths spend 5–7 s loading module chains); CPU generation 69.1–74.0 tok/s. Scenario list and usage:
+[`../common/README.md`](../common/README.md). The lavapipe run shows the console lines a real GPU must produce on
 hardware day, with the GPU's name in place of llvmpipe.
+
+## Physical-PC parts (`../common/hw_parts.sh`)
+
+The Ubuntu kernel builds NVMe, USB storage and most wired NIC drivers as modules, so the image carries them:
+nvme (5 modules with dependencies), usb-storage + uas, r8169 (Realtek 1G/2.5G), r8152 (Realtek USB), igc, e1000e,
+igb, and the Realtek NIC firmware (`rtl_nic`, 180 KB). Wi-Fi is not supported: plug in a cable.
 
 ## Size after the Vulkan-default change (2026-11-28)
 
@@ -58,7 +68,7 @@ hardware day, with the GPU's name in place of llvmpipe.
 | Libraries (NVIDIA Vulkan ICD and helpers, Mesa RADV/ANV/lavapipe, Vulkan loader, libLLVM, glibc) | 366 MB |
 | `llama-server` (Vulkan build, llama.cpp 0fb8f15) | 60 MB |
 | Qwen3-0.6B Q8_0 | 610 MB |
-| initramfs, zstd | 872 MB |
+| initramfs, zstd | 873 MB (with the physical-PC parts) |
 
 ## Contents of v3 (measured 2026-11-28, before the Vulkan-default change)
 

@@ -6,7 +6,7 @@
 # Run after ../common/fetch_base.sh, ../nvidia/fetch_nvidia.sh, fetch_amd_intel.sh, build_llama_vulkan.sh
 # (and ../nvidia/build_llama_opencuda.sh when AIBOOT_NV_OPENCUDA=1).
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"; source "$HERE/../common/nvidia_parts.sh"
+HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/../common/versions.sh"; source "$HERE/../common/nvidia_parts.sh"; source "$HERE/../common/hw_parts.sh"
 cd "$WORK"; R=$WORK/root_uni; KV=$UBUNTU_KERNEL; LIB=$NV_LIB
 rm -rf "$R"; mkdir -p "$R"/{bin,sbin,proc,sys,dev,tmp,run,etc,models,var/log,usr/bin,usr/sbin,$LIB,usr/share/vulkan/icd.d,lib/modules/$KV}
 cp base/usr/bin/busybox "$R/bin/"
@@ -40,6 +40,7 @@ for b in "$R"/bin/llama-server-* "$R"/$LIB/*.so*; do
   done
 done
 MODEL=models/$(basename "$MODEL_URL"); cp "$MODEL" "$R/models/"
+hw_parts   # storage + wired network drivers and Realtek NIC firmware for physical PCs
 cp "$HERE/../common/init" "$R/init"; chmod +x "$R/init"
 install -m 0755 "$HERE/../../tools/collect.sh" "$R/usr/bin/collect.sh"
 du -sh "$R"/lib/modules "$R"/lib/firmware "$R"/usr/lib "$R"/bin "$R"/models
