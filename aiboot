@@ -2,15 +2,16 @@
 # aiboot: one entry point for building, checking and packing the boot images.
 #
 #   ./aiboot doctor                          check the build host (tools, KVM, RAM, disk space, /tmp, WSL)
-#   ./aiboot build  amd|nvidia|unified       fetch what is missing and build the image
-#   ./aiboot test   amd|nvidia|unified       boot it in QEMU through every scenario (images/common/test_matrix.sh)
-#   ./aiboot usb    amd|nvidia|unified OUT.img [MODEL.gguf]
+#   ./aiboot build  amd|all|nvidia|unified   fetch what is missing and build the image
+#   ./aiboot test   amd|all|nvidia|unified   boot it in QEMU through every scenario (images/common/test_matrix.sh)
+#   ./aiboot usb    amd|all|nvidia|unified OUT.img [MODEL.gguf]
 #                                            a UEFI stick image FILE (ESP + optional model partition);
 #                                            never writes to a device
 #   ./aiboot boot-usb OUT.img                boot that file as a USB stick under OVMF and check it
 #
 # Everything goes under $AIBOOT_HOME (default ./work): work/amd (Buildroot), work/ram (NVIDIA and unified).
-# Targets: amd = Buildroot, AMD Radeon (RADV), small; nvidia = Ubuntu kernel + NVIDIA open modules + Vulkan;
+# Targets: amd = Buildroot, AMD Radeon (RADV), small; all = the same Buildroot image plus NVIDIA (open modules
+# built for its kernel, NVIDIA Vulkan ICD); nvidia = Ubuntu kernel + NVIDIA open modules + Vulkan;
 # unified = NVIDIA + AMD + Intel + CPU in one initramfs. See README.md and docs/contract.md.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
@@ -22,7 +23,9 @@ mkdir -p "$AIBOOT_WORK" "$WORK"
 
 die() { echo "aiboot: $*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
-target() { case "${1:-}" in amd|nvidia|unified) ;; *) die "target must be amd, nvidia or unified" ;; esac; }
+target() { case "${1:-}" in amd|all|nvidia|unified) ;; *) die "target must be amd, all, nvidia or unified" ;; esac; }
+# amd and all share the Buildroot download cache; all has its own output directory (output-all)
+br_env() { if [ "$1" = all ]; then export AIBOOT_CONFIG=all AIBOOT_NV_PARTS=$WORK/nv SFX=-all; else export AIBOOT_CONFIG=amd SFX=; fi; }
 
 doctor() {
   local bad=0 c
@@ -59,10 +62,12 @@ doctor() {
 build() {
   target "$1"
   case $1 in
-    amd)
+    amd|all)
+      br_env "$1"
       [ -f "$AIBOOT_WORK/buildroot-2026.08.2/Makefile" ] && [ -s "$AIBOOT_WORK/models/Qwen3-0.6B-Q8_0.gguf" ] ||
         { step "fetch (Buildroot, test model)"; bash "$AMD/fetch.sh"; }
-      step "build (split form: kernel + rootfs.cpio.zst)"; bash "$AMD/build.sh" ;;
+      [ "$1" = all ] && { [ -d "$WORK/nv" ] || { step "fetch NVIDIA parts"; bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }; }
+      step "build $1 (split form: kernel + rootfs.cpio.zst)"; bash "$AMD/build.sh" ;;
     nvidia|unified)
       [ -s "$WORK/vmlinuz" ] || { step "fetch base (Ubuntu kernel, busybox, model, llama.cpp)"; bash "$COM/fetch_base.sh"; }
       [ -d "$WORK/nv" ] || { step "fetch NVIDIA parts"; bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }
@@ -77,10 +82,10 @@ initrd_of() { case $1 in nvidia) echo "$WORK/initrd_nv.zst" ;; unified) echo "$W
 test_() {
   target "$1"
   case $1 in
-    amd) [ -s "$AIBOOT_WORK/output/images/rootfs.cpio.zst" ] || build amd
-         # the matrix makes its model disks from $WORK/models; for the AMD image that is the AMD work dir
-         WORK=$AIBOOT_WORK KERNEL=$AIBOOT_WORK/output/images/bzImage \
-           bash "$COM/test_matrix.sh" "$AIBOOT_WORK/output/images/rootfs.cpio.zst" 4G 4 ;;
+    amd|all) br_env "$1"; O=$AIBOOT_WORK/output$SFX
+         [ -s "$O/images/rootfs.cpio.zst" ] || build "$1"
+         # the matrix makes its model disks from $WORK/models; for the Buildroot images that is the AMD work dir
+         MATRIX_NAME=$1 WORK=$AIBOOT_WORK KERNEL=$O/images/bzImage bash "$COM/test_matrix.sh" "$O/images/rootfs.cpio.zst" 4G 4 ;;
     *)   [ -s "$(initrd_of "$1")" ] || build "$1"
          bash "$COM/test_matrix.sh" "$(initrd_of "$1")" 4G 4 ;;
   esac
@@ -93,10 +98,12 @@ usb() {
   case "$out" in /dev/*) die "refusing to write to a device ($out): make a file, then copy it by hand" ;; esac
   [ -z "$model" ] || [ -f "$model" ] || die "no such model file: $model"
   case $1 in
-    amd)
+    amd|all)
+      br_env "$1"
+      [ "$1" = all ] && { [ -d "$WORK/nv" ] || bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }
       bash "$AMD/build.sh" --efi
       AIBOOT_MODEL=${model:-$AIBOOT_WORK/models/Qwen3-0.6B-Q8_0.gguf} bash "$AMD/make-disks.sh" efi
-      cp --sparse=always "$AIBOOT_WORK/disks/efi-disk.img" "$out" ;;
+      cp --sparse=always "$AIBOOT_WORK/disks$SFX/efi-disk.img" "$out" ;;
     *)
       [ -s "$(initrd_of "$1")" ] || build "$1"
       bash "$COM/make_usb.sh" "$(initrd_of "$1")" "$out" "$model" ;;

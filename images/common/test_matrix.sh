@@ -30,12 +30,14 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/versions.sh"
 INITRD=$1; MEM=${2:-4G}; SMP=${3:-4}
-OUT=$WORK/matrix/$(basename "$INITRD" .zst); mkdir -p "$OUT"
+OUT=$WORK/matrix/${MATRIX_NAME:-$(basename "$INITRD" .zst)}; mkdir -p "$OUT"   # MATRIX_NAME: ./aiboot sets the target
 zstd -dc "$INITRD" | cpio -t --quiet > "$OUT/files.txt" 2>/dev/null
 grep -qx 'usr/share/vulkan/icd.d/lvp_icd.json' "$OUT/files.txt" && LVP=1 || LVP=0
 grep -qx 'etc/amdgpu.order' "$OUT/files.txt" && AMDPARTS=1 || AMDPARTS=0
 grep -qE '^models/.*\.gguf$' "$OUT/files.txt" && PACKED=1 || PACKED=0
-zstd -dc "$INITRD" | (cd "$OUT" && cpio -i --quiet --to-stdout init etc/init.d/S99llama 2>/dev/null) | grep -q aigpu && HOOK=1 || HOOK=0
+# (read into a variable first: with pipefail, grep -q closing the pipe early would count as a failure)
+INITS=$(zstd -dc "$INITRD" | (cd "$OUT" && cpio -i --quiet --to-stdout init etc/init.d/S99llama 2>/dev/null) || true)
+case "$INITS" in *aigpu*) HOOK=1 ;; *) HOOK=0 ;; esac
 
 # name | QEMU arguments | kernel arguments | smoke key | expected result (pass/fail) | console patterns (;-separated)
 SCEN=$(cat <<'EOF'
@@ -110,4 +112,4 @@ print("%s|%s|%s|%s" % ("pass" if d.get("pass") else "fail", d.get("health_second
   echo "| $name | $want | $sm | $hs | $tg | $mid | $lines | $v |"
 done <<< "$SCEN"
 echo
-echo "$pass of $total scenarios as expected ($(basename "$INITRD"), $MEM, $SMP vCPU). Logs: matrix/$(basename "$INITRD" .zst)/"
+echo "$pass of $total scenarios as expected ($(basename "$INITRD"), $MEM, $SMP vCPU). Logs: $OUT/"

@@ -1,0 +1,10 @@
+config BR2_PACKAGE_AIBOOT_NVIDIA_OPEN
+	bool "aiboot-nvidia-open"
+	depends on BR2_LINUX_KERNEL
+	depends on BR2_x86_64
+	help
+	  NVIDIA's open GPU kernel modules (nvidia.ko, nvidia-uvm.ko), built from source for this image's
+	  kernel and installed in /lib/modules/nv/. The matching user space (Vulkan ICD) and GSP firmware are
+	  not built here: post-build.sh copies them from $AIBOOT_NV_PARTS when it is set.
+
+	  https://github.com/NVIDIA/open-gpu-kernel-modules

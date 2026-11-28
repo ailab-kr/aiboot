@@ -48,19 +48,28 @@ gpu_stage() {
       *) vendor=other ;;
     esac
   done
+  # Test hook: aigpu=nvidia|amd|intel|none takes that vendor's path whatever the PCI bus says (QEMU cannot show
+  # an NVIDIA or Intel display device; ati-vga shows a real AMD vendor ID).
+  case "$(arg aigpu)" in nvidia|amd|intel|none) vendor=$(arg aigpu); id="$id forced=1" ;; esac
   say "gpu vendor=$vendor${id:+ id=$id}"
 }
 
 driver_stage() {
-  # amdgpu is built into the kernel; firmware loading can finish after init
-  # starts, so wait a little for the render node on an AMD GPU.
-  n=0
-  if [ "$vendor" = amd ]; then
-    while [ ! -e /dev/dri/renderD128 ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+  # amdgpu is built into the kernel; the NVIDIA open modules are in /lib/modules/nv when the image was built
+  # with them (AIBOOT_CONFIG=all). Without an NVIDIA GPU nvidia.ko refuses with ENODEV after its signature check.
+  loaded=none note=
+  if [ "$vendor" = nvidia ] && [ -e /lib/modules/nv/nvidia.ko ]; then
+    if e=$(insmod /lib/modules/nv/nvidia.ko 2>&1) && insmod /lib/modules/nv/nvidia-uvm.ko; then loaded=nvidia
+    else case "$e" in *"No such device"*) note=" insmod=nodev" ;; *) note=" insmod=error" ;; esac; fi
   fi
-  ok=0; [ -e /dev/dri/renderD128 ] && ok=1
+  # firmware loading can finish after init starts: wait a little for the device node
+  n=0
+  if [ "$vendor" = amd ] || [ "$loaded" = nvidia ]; then
+    while [ ! -e /dev/dri/renderD128 ] && [ ! -e /dev/nvidia0 ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+  fi
+  ok=0; { [ -e /dev/dri/renderD128 ] || [ -e /dev/nvidia0 ]; } && ok=1
   # builtin=amdgpu only says the driver is in the kernel, not that it bound a GPU.
-  say "driver ok=$ok render=$(ls /dev/dri 2>/dev/null | grep render | head -1) builtin=$([ -d /sys/module/amdgpu ] && echo amdgpu || echo none)"
+  say "driver ok=$ok loaded=$loaded$note render=$(ls /dev/dri 2>/dev/null | grep render | head -1) builtin=$([ -d /sys/module/amdgpu ] && echo amdgpu || echo none)"
 }
 
 net_stage() {
@@ -127,6 +136,11 @@ start() {
   # -lv 4: newer llama.cpp prints the device list and the model buffer placement only at this verbosity
   set -- -m "$M" --alias "$name" --host 0.0.0.0 --port "$PORT" -lv 4 -c "$(arg aictx | grep -E '^[0-9]+$' || echo 4096)"
   engine=vulkan
+  ICD=/usr/share/vulkan/icd.d
+  case $vendor in
+    nvidia) [ -e $ICD/nvidia_icd.json ] && export VK_ICD_FILENAMES=$ICD/nvidia_icd.json ;;
+    amd)    f=$(ls $ICD/radeon_icd*.json 2>/dev/null | head -1); [ -n "$f" ] && export VK_ICD_FILENAMES=$f ;;
+  esac
   if [ "$(arg aiforce)" = cpu ]; then set -- "$@" -ngl 0; engine=cpu; else set -- "$@" -ngl 99; fi
   auth=none
   if [ -s /models/aikey ]; then set -- "$@" --api-key-file /models/aikey; auth=file
