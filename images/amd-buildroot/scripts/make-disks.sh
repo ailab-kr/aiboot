@@ -8,7 +8,7 @@
 set -eu
 . "$(dirname "$0")/common.sh"
 [ -s "$MODEL" ] || { echo "run scripts/fetch.sh first" >&2; exit 1; }
-I=$BR_OUT/images; D=$AIBOOT_WORK/disks; mkdir -p "$D"; cd "$D"
+I=$BR_OUT/images; D=$AIBOOT_WORK/disks$SFX; mkdir -p "$D"; cd "$D"
 # scratch space under $AIBOOT_WORK, not /tmp: /tmp is often a small tmpfs, too small for a large model
 S=$(mktemp -d "$AIBOOT_WORK/.make-disks.XXXXXX"); trap 'rm -rf "$S"' EXIT
 mkdir -p "$S/m"; ln -f "$MODEL" "$S/m/" 2>/dev/null || cp "$MODEL" "$S/m/"

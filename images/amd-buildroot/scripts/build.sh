@@ -25,13 +25,18 @@ esac
 [ "$(id -u)" = 0 ] && export FORCE_UNSAFE_CONFIGURE=1
 
 chmod +x "$EXT/post-build.sh" "$EXT/overlay/etc/init.d/S99llama"
+export AIBOOT_NV_PARTS   # read by post-build.sh (AIBOOT_CONFIG=all)
 make -C "$BR_SRC" BR2_EXTERNAL="$EXT" O="$BR_OUT" aiboot_amd_defconfig
 MODE=split
+if [ "$AIBOOT_CONFIG" = all ]; then
+  cat "$EXT/configs/all.fragment" >> "$BR_OUT/.config"
+  [ -n "${AIBOOT_NV_PARTS:-}" ] || echo "build.sh: AIBOOT_NV_PARTS is not set: the image gets nvidia.ko but no NVIDIA user space" >&2
+fi
 if [ "${1:-}" = --efi ]; then
   MODE=efi
   cat "$EXT/configs/single-efi.fragment" >> "$BR_OUT/.config"
-  make -C "$BR_SRC" O="$BR_OUT" olddefconfig
 fi
+make -C "$BR_SRC" O="$BR_OUT" olddefconfig
 # Buildroot writes the initramfs path into the kernel configuration only when the kernel is configured. After a
 # switch between split and efi it says "Rebuilding kernel with initramfs" but keeps the old (empty) path, and the
 # EFI file comes out without the rootfs. Reconfigure the kernel whenever the form changes.

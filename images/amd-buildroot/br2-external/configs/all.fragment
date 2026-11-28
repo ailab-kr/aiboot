@@ -1,0 +1,7 @@
+# Appended to aiboot_amd_defconfig by `AIBOOT_CONFIG=all scripts/build.sh`: the same small image plus NVIDIA.
+# NVIDIA open kernel modules built for this kernel; the NVIDIA Vulkan ICD (copied in by post-build.sh from
+# $AIBOOT_NV_PARTS) links against libX11 and libXext.
+BR2_PACKAGE_AIBOOT_NVIDIA_OPEN=y
+BR2_PACKAGE_XORG7=y
+BR2_PACKAGE_XLIB_LIBX11=y
+BR2_PACKAGE_XLIB_LIBXEXT=y
