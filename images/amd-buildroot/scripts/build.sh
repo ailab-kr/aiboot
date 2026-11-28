@@ -26,11 +26,32 @@ esac
 
 chmod +x "$EXT/post-build.sh" "$EXT/overlay/etc/init.d/S99llama"
 make -C "$BR_SRC" BR2_EXTERNAL="$EXT" O="$BR_OUT" aiboot_amd_defconfig
+MODE=split
 if [ "${1:-}" = --efi ]; then
+  MODE=efi
   cat "$EXT/configs/single-efi.fragment" >> "$BR_OUT/.config"
   make -C "$BR_SRC" O="$BR_OUT" olddefconfig
 fi
+# Buildroot writes the initramfs path into the kernel configuration only when the kernel is configured. After a
+# switch between split and efi it says "Rebuilding kernel with initramfs" but keeps the old (empty) path, and the
+# EFI file comes out without the rootfs. Reconfigure the kernel whenever the form changes.
+LAST=$(cat "$BR_OUT/.aiboot-form" 2>/dev/null || true)
+if [ -d "$BR_OUT/build" ] && ls -d "$BR_OUT"/build/linux-[0-9]* >/dev/null 2>&1 && [ "$LAST" != "$MODE" ]; then
+  echo "build.sh: form changed (${LAST:-unknown} -> $MODE): reconfiguring the kernel"
+  make -C "$BR_SRC" O="$BR_OUT" linux-reconfigure BR2_JLEVEL="${AIBOOT_JOBS:-2}" >/dev/null
+fi
+# Parallel jobs: llama.cpp's Vulkan shader sources need well over 1 GB of RAM per compiler process. With
+# Buildroot's default (CPUs + 1) a 16-thread WSL2 VM with 6 GB ran out of memory (cc1plus killed), so cap the
+# jobs at one per 1.5 GB of RAM. AIBOOT_JOBS overrides.
+MEM_KB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
+JOBS=${AIBOOT_JOBS:-$(( MEM_KB * 2 / 3 / 1048576 ))}
+[ "$JOBS" -ge 1 ] || JOBS=1; [ "$JOBS" -le "$(nproc)" ] || JOBS=$(nproc)
+echo "build.sh: $JOBS parallel jobs ($(( MEM_KB / 1048576 )) GB RAM, $(nproc) CPUs)"
 t0=$(date +%s)
-make -C "$BR_SRC" O="$BR_OUT"
+make -C "$BR_SRC" O="$BR_OUT" BR2_JLEVEL="$JOBS"
+echo "$MODE" > "$BR_OUT/.aiboot-form"
 echo "build took $(( $(date +%s) - t0 )) s"
 ls -l "$BR_OUT/images"
+if [ "$MODE" = efi ] && [ "$(stat -c %s "$BR_OUT/images/bzImage")" -lt 40000000 ]; then
+  echo "build.sh: bzImage is too small for an EFI file with the rootfs inside" >&2; exit 1
+fi

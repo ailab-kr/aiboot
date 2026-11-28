@@ -82,19 +82,19 @@ gathers.
   mounted read-only at `/models`; a partition wins.
 - No model is part of this repository or of anything it publishes.
 
-## 6. Where today's targets differ (2026-11-28, after pull request 5)
+## 6. Where today's targets differ (2026-11-28, after pull request 8)
 
 | Item | AMD Buildroot | NVIDIA / unified | macOS |
 |---|---|---|---|
 | Port 8080 | yes | yes | chosen at install (default 8080) |
-| Model id is a short name | no: the id ends in `.gguf` | not checked | yes (`--alias`) |
-| Log prefix `[aiboot]` | yes, two stages, not yet `key=value` | `[init]`, three stages | not applicable |
+| Model id is a short name | yes (`--alias`) | not checked | yes (`--alias`) |
+| Log prefix `[aiboot]` | yes, all six stages in `key=value`, plus `llama` and `ready` lines | `[init]`, three stages | not applicable |
 | DHCP | yes in QEMU (udhcpc on eth0; r8169 and igc drivers only), not checked on a machine | no: fixed QEMU address | not applicable |
-| Server output kept | no: sent to `/dev/null`, so no proof of GPU use is left | on the console | `~/Library/Logs/aiboot` |
-| Shell | `root` without a password on the serial console; none on the screen | none | not applicable |
+| Server output kept | `/var/log/llama-server.log`; device and offload lines copied to the console | on the console | `~/Library/Logs/aiboot` |
+| Shell | `root` without a password on the serial console; on the screen only with `aishell=1` | none | not applicable |
 | `aiforce=lvp` | no | unified only | not applicable |
 | `aiengine=opencuda` | not applicable | yes, in a build made with the OpenCuda option | not applicable |
-| `aiforce=cpu`, `aikey=`, `aictx=`, `aicollect=`, `aishell=` | no | no | not applicable |
+| `aiforce=cpu`, `aikey=`, `aictx=`, `aicollect=`, `aishell=` | yes, in QEMU; key from `/models/aikey` first | no | not applicable |
 | Tools for `collect.sh` | BusyBox with all applets | a few applets only: several sections come out empty | not applicable |
 | Context size | 4096 | 2048 | chosen at install (default 8192) |
 | Model location | `/models/*.gguf`, partition wins | `/model.gguf` in the initramfs | a path given at install |

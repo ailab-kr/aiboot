@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run by init on tty1 (see post-build.sh). With the kernel argument aishell=1
+# it gives a root shell on the screen, for diagnosis (tools/collect.sh is in
+# /usr/bin). Without it, it does nothing: there is no shell on the screen.
+case " $(cat /proc/cmdline) " in
+*" aishell=1 "*)
+  echo "[aiboot] aishell=1: root shell on this console. Evidence: collect.sh /var/log/llama-server.log"
+  exec /bin/sh -l ;;
+esac
+exec sleep 2147483647

@@ -13,3 +13,9 @@ fi
 find "$T/lib/firmware" -mindepth 1 -maxdepth 1 ! -name amdgpu -exec rm -rf {} + 2>/dev/null
 rm -rf "$T/usr/include" "$T/usr/share/man" "$T/usr/share/doc"
 mkdir -p "$T/models"
+
+# Evidence collector for hardware boots (docs/hardware-boot-checklist.ko.md).
+install -m 0755 "$(dirname "$0")/../../../tools/collect.sh" "$T/usr/bin/collect.sh"
+chmod 0755 "$T/usr/libexec/aishell" "$T/etc/init.d/S99llama"
+# tty1: a root shell only with the kernel argument aishell=1 (/usr/libexec/aishell).
+grep -q '^tty1::' "$T/etc/inittab" || echo 'tty1::respawn:/usr/libexec/aishell' >> "$T/etc/inittab"
