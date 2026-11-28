@@ -41,8 +41,9 @@ Measurements and their conditions: [docs/results/2026-11-28.md](docs/results/202
 | Path | Content |
 |---|---|
 | `images/amd-buildroot/` | Buildroot external tree and build/boot scripts for the AMD image |
-| `images/nvidia/` | NVIDIA image scripts (to be imported) |
-| `images/unified/` | image that selects the GPU path at boot (to be imported) |
+| `images/common/` | pinned versions, base fetch, QEMU boot and ISO scripts shared by the two images below |
+| `images/nvidia/` | NVIDIA image: driver fetch, llama-server built with OpenCuda, initramfs |
+| `images/unified/` | image that selects the GPU path at boot: AMD / Intel parts, Vulkan llama-server, initramfs |
 | `hosts/macos/` | launchd agent template and timing script |
 | `experiments/llm-asm/` | notes on booting an LLM with no operating system |
 | `docs/results/` | dated measurements |
