@@ -1,0 +1,117 @@
+#!/bin/bash
+# aiboot: one entry point for building, checking and packing the boot images.
+#
+#   ./aiboot doctor                          check the build host (tools, KVM, RAM, disk space, /tmp, WSL)
+#   ./aiboot build  amd|nvidia|unified       fetch what is missing and build the image
+#   ./aiboot test   amd|nvidia|unified       boot it in QEMU through every scenario (images/common/test_matrix.sh)
+#   ./aiboot usb    amd|nvidia|unified OUT.img [MODEL.gguf]
+#                                            a UEFI stick image FILE (ESP + optional model partition);
+#                                            never writes to a device
+#   ./aiboot boot-usb OUT.img                boot that file as a USB stick under OVMF and check it
+#
+# Everything goes under $AIBOOT_HOME (default ./work): work/amd (Buildroot), work/ram (NVIDIA and unified).
+# Targets: amd = Buildroot, AMD Radeon (RADV), small; nvidia = Ubuntu kernel + NVIDIA open modules + Vulkan;
+# unified = NVIDIA + AMD + Intel + CPU in one initramfs. See README.md and docs/contract.md.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")" && pwd)
+HOME_DIR=${AIBOOT_HOME:-$ROOT/work}
+AMD=$ROOT/images/amd-buildroot/scripts
+COM=$ROOT/images/common
+export AIBOOT_WORK=$HOME_DIR/amd WORK=$HOME_DIR/ram
+mkdir -p "$AIBOOT_WORK" "$WORK"
+
+die() { echo "aiboot: $*" >&2; exit 1; }
+step() { echo; echo "== $*"; }
+target() { case "${1:-}" in amd|nvidia|unified) ;; *) die "target must be amd, nvidia or unified" ;; esac; }
+
+doctor() {
+  local bad=0 c
+  ok() { printf '  ok    %s\n' "$*"; }
+  no() { printf '  MISS  %s\n' "$*"; bad=1; }
+  echo "tools:"
+  for c in git curl make gcc g++ cmake python3 zstd cpio rsync bc unzip file perl flex bison qemu-system-x86_64 \
+           sgdisk mkfs.vfat mcopy mkfs.ext4 grub-mkstandalone glslc apt-get dpkg-deb; do
+    command -v "$c" >/dev/null && ok "$c" || no "$c"
+  done
+  [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ] || [ -f /usr/share/ovmf/OVMF.fd ] && ok "OVMF firmware" || no "OVMF firmware (ovmf)"
+  if install --version 2>/dev/null | grep -q 'GNU coreutils'; then ok "GNU install"
+  elif command -v gnuinstall >/dev/null; then ok "GNU install as gnuinstall (build.sh uses it)"
+  else no "GNU install (Buildroot rejects uutils install)"; fi
+  echo "machine:"
+  [ -w /dev/kvm ] && ok "/dev/kvm" || no "/dev/kvm (QEMU tests need KVM; add yourself to the kvm group)"
+  local mem; mem=$(awk '/^MemTotal:/{print int($2/1048576)}' /proc/meminfo)
+  [ "$mem" -ge 6 ] && ok "RAM ${mem} GB (build jobs are capped at one per 1.5 GB)" || no "RAM ${mem} GB (6 GB or more advised)"
+  local free; free=$(df -BG --output=avail "$HOME_DIR" | tail -1 | tr -dc 0-9)
+  [ "$free" -ge 40 ] && ok "free space ${free} GB under $HOME_DIR" || no "free space ${free} GB under $HOME_DIR (40 GB advised)"
+  local tmp; tmp=$(df -BG --output=avail /tmp | tail -1 | tr -dc 0-9)
+  ok "/tmp ${tmp} GB free (scripts keep large files under $HOME_DIR, not /tmp)"
+  if grep -qi microsoft /proc/version 2>/dev/null; then
+    echo "WSL2:"
+    local w; w=$(df -BG --output=avail /mnt/c 2>/dev/null | tail -1 | tr -dc 0-9)
+    [ -n "$w" ] && { [ "$w" -ge 60 ] && ok "Windows drive C: ${w} GB free (the WSL disk grows there)" ||
+                     no "Windows drive C: only ${w} GB free: the WSL virtual disk grows on it and does not shrink"; }
+    case $PATH in *" "*) ok "Windows PATH entries with spaces (build.sh drops them for Buildroot)" ;; esac
+  fi
+  [ $bad = 0 ] && echo "doctor: everything found" || echo "doctor: install what is marked MISS (Ubuntu 26.04: see README.md)"
+  return $bad
+}
+
+build() {
+  target "$1"
+  case $1 in
+    amd)
+      [ -f "$AIBOOT_WORK/buildroot-2026.08.2/Makefile" ] && [ -s "$AIBOOT_WORK/models/Qwen3-0.6B-Q8_0.gguf" ] ||
+        { step "fetch (Buildroot, test model)"; bash "$AMD/fetch.sh"; }
+      step "build (split form: kernel + rootfs.cpio.zst)"; bash "$AMD/build.sh" ;;
+    nvidia|unified)
+      [ -s "$WORK/vmlinuz" ] || { step "fetch base (Ubuntu kernel, busybox, model, llama.cpp)"; bash "$COM/fetch_base.sh"; }
+      [ -d "$WORK/nv" ] || { step "fetch NVIDIA parts"; bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }
+      [ "$1" = unified ] && { [ -d "$WORK/gpu" ] || { step "fetch AMD/Intel parts"; bash "$ROOT/images/unified/fetch_amd_intel.sh"; }; }
+      [ -x "$WORK/llama-server-vk" ] || { step "build llama-server (Vulkan)"; bash "$ROOT/images/unified/build_llama_vulkan.sh"; }
+      step "assemble initramfs"; bash "$ROOT/images/$1/make_initramfs.sh" ;;
+  esac
+}
+
+initrd_of() { case $1 in nvidia) echo "$WORK/initrd_nv.zst" ;; unified) echo "$WORK/initrd_uni.zst" ;; esac; }
+
+test_() {
+  target "$1"
+  case $1 in
+    amd) [ -s "$AIBOOT_WORK/output/images/rootfs.cpio.zst" ] || build amd
+         # the matrix makes its model disks from $WORK/models; for the AMD image that is the AMD work dir
+         WORK=$AIBOOT_WORK KERNEL=$AIBOOT_WORK/output/images/bzImage \
+           bash "$COM/test_matrix.sh" "$AIBOOT_WORK/output/images/rootfs.cpio.zst" 4G 4 ;;
+    *)   [ -s "$(initrd_of "$1")" ] || build "$1"
+         bash "$COM/test_matrix.sh" "$(initrd_of "$1")" 4G 4 ;;
+  esac
+}
+
+usb() {
+  target "$1"; local out=${2:-} model=${3:-}
+  [ -n "$out" ] || die "usage: aiboot usb $1 OUT.img [MODEL.gguf]"
+  [ -e "$out" ] && [ ! -f "$out" ] && die "$out exists and is not a regular file: this command writes files only"
+  case "$out" in /dev/*) die "refusing to write to a device ($out): make a file, then copy it by hand" ;; esac
+  [ -z "$model" ] || [ -f "$model" ] || die "no such model file: $model"
+  case $1 in
+    amd)
+      bash "$AMD/build.sh" --efi
+      AIBOOT_MODEL=${model:-$AIBOOT_WORK/models/Qwen3-0.6B-Q8_0.gguf} bash "$AMD/make-disks.sh" efi
+      cp --sparse=always "$AIBOOT_WORK/disks/efi-disk.img" "$out" ;;
+    *)
+      [ -s "$(initrd_of "$1")" ] || build "$1"
+      bash "$COM/make_usb.sh" "$(initrd_of "$1")" "$out" "$model" ;;
+  esac
+  echo "aiboot: wrote $out (a file). Check it with: ./aiboot boot-usb $out"
+  echo "        Copying it to a stick erases the stick; do that by hand (dd, Rufus, balenaEtcher)."
+}
+
+cmd=${1:-help}; shift || true
+case $cmd in
+  doctor) doctor ;;
+  build) build "${1:-}" ;;
+  test) test_ "${1:-}" ;;
+  usb) usb "$@" ;;
+  boot-usb) [ -f "${1:-}" ] || die "usage: aiboot boot-usb OUT.img"; bash "$COM/boot_usb_qemu.sh" "$1" "${2:-6G}" "${3:-8}" ;;
+  help|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $cmd (try ./aiboot help)" ;;
+esac
