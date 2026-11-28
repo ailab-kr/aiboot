@@ -85,7 +85,7 @@ test_() {
     amd|all) br_env "$1"; O=$AIBOOT_WORK/output$SFX
          [ -s "$O/images/rootfs.cpio.zst" ] || build "$1"
          # the matrix makes its model disks from $WORK/models; for the Buildroot images that is the AMD work dir
-         WORK=$AIBOOT_WORK KERNEL=$O/images/bzImage bash "$COM/test_matrix.sh" "$O/images/rootfs.cpio.zst" 4G 4 ;;
+         MATRIX_NAME=$1 WORK=$AIBOOT_WORK KERNEL=$O/images/bzImage bash "$COM/test_matrix.sh" "$O/images/rootfs.cpio.zst" 4G 4 ;;
     *)   [ -s "$(initrd_of "$1")" ] || build "$1"
          bash "$COM/test_matrix.sh" "$(initrd_of "$1")" 4G 4 ;;
   esac

@@ -184,6 +184,26 @@ The boot now also:
 `efi-disk.img` with Qwen3-4B Q4_K_M (2.8 GB), booted as a USB stick under OVMF (`../common/boot_usb_qemu.sh`):
 `/health` 15.1 s after QEMU start, firmware included; the model came from `/dev/sda2`; 28.5 tok/s on 8 vCPU.
 
+## The all-vendor build (`AIBOOT_CONFIG=all`, `./aiboot build all`)
+
+The same image plus NVIDIA (`configs/all.fragment`):
+- NVIDIA's open kernel modules 615.71.09, built from source for this kernel (7.1.13) by the external package
+  `aiboot-nvidia-open`;
+- the NVIDIA Vulkan ICD with its helpers and the GSP firmware, copied from the extracted Ubuntu packages by
+  `post-build.sh`. They need only GLIBC_2.10 symbols, plus libX11 and libXext, which Buildroot builds.
+
+`S99llama` loads `nvidia.ko` on an NVIDIA GPU and picks the NVIDIA or RADV ICD. It also has the `aigpu=` test
+hook.
+
+Measured on 2026-11-28 (mini PC, QEMU, no GPU):
+- rootfs 139 MB zstd (445 MB unpacked);
+- built in 11 min with 2 jobs, reusing the AMD build's download cache;
+- `./aiboot test all` 15 of 15. With `aigpu=nvidia` the module refuses with "No such device" after
+  loading (`insmod=nodev`), so the build works on this kernel. The server then falls back to the CPU;
+- boots with 1.5 GB of RAM (1 GB fails); the unified RAM-boot image needs 4 GB.
+
+Intel (ANV) is not in it: Buildroot's Intel Vulkan driver needs a host LLVM build.
+
 ## Not verified yet
 
 - The RADV/amdgpu path: QEMU had no GPU, so `/dev/dri` was empty and
