@@ -19,7 +19,11 @@ qemu-system-x86_64 -enable-kvm -cpu host -m "$MEM" -smp "$SMP" -machine q35 \
 QP=$!
 python3 -I "$HERE/../../tools/smoke.py" --url "http://127.0.0.1:$PORT" --wait "${WAIT:-300}" ${KEY:+--api-key "$KEY"} --json
 rc=$?
-for _ in $(seq 1 30); do grep -aqE '\[aiboot\] [0-9.]+s ready' "$LOG" && break; sleep 1; done
+# wait for the ready line, and for the end of a collect report when one has begun (aicollect=1 in aiboot.txt)
+for _ in $(seq 1 30); do
+  grep -aqE '\[aiboot\] [0-9.]+s ready' "$LOG" && { ! grep -aq 'collect begin' "$LOG" || grep -aq 'collect end' "$LOG"; } && break
+  sleep 1
+done
 grep -a '\[aiboot\]' "$LOG" | sed 's/^.*\(\[aiboot\]\)/\1/' | head -20
 kill $QP 2>/dev/null; sleep 1; kill -9 $QP 2>/dev/null; rm -f "$VARS"
 exit $rc

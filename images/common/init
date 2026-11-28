@@ -25,7 +25,21 @@ export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu HOME=/tmp
 LOG=/var/log/llama-server.log; PORT=8080; ICD=/usr/share/vulkan/icd.d
 
 say() { echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s $*" > /dev/console; }
-arg() { for w in $(cat /proc/cmdline); do case "$w" in "$1="*) echo "${w#*=}"; return ;; esac; done; }
+# Settings: kernel arguments first, then the words of aiboot.txt on the stick's FAT partition (read in the model
+# stage below; the file can be edited on any OS). Example line: aicollect=1 aictx=8192
+SETTINGS=
+arg() { for w in $(cat /proc/cmdline) $SETTINGS; do case "$w" in "$1="*) echo "${w#*=}"; return ;; esac; done; }
+load_settings() {  # first FAT partition with an aiboot.txt -> $SETTINGS, $SDEV (no subshell: sets globals)
+  mkdir -p /mnt/esp
+  for d in /dev/sd[a-z][0-9]* /dev/vd[a-z][0-9]* /dev/nvme[0-9]n[0-9]p[0-9]* /dev/sd[a-z] /dev/vd[a-z]; do
+    [ -b "$d" ] || continue
+    mount -t vfat -o ro "$d" /mnt/esp 2>/dev/null || continue
+    if [ -f /mnt/esp/aiboot.txt ]; then
+      SETTINGS=$(sed 's/#.*//' /mnt/esp/aiboot.txt | tr '\r\n' '  '); umount /mnt/esp; SDEV=$d; return
+    fi
+    umount /mnt/esp
+  done
+}
 say "userspace"
 
 # --- gpu
@@ -129,6 +143,9 @@ until scan_disks; do
   sleep 0.1; n=$((n + 1))
 done
 M=$(ls /models/*.gguf 2>/dev/null | head -1)
+SDEV=; load_settings
+[ -n "$SDEV" ] && say "settings file=aiboot.txt dev=$SDEV words=$(echo $SETTINGS | wc -w)"
+FORCE=$(arg aiforce)
 if [ -z "$M" ]; then say "model file=none"; while true; do sleep 3600; done; fi
 say "model file=$(basename "$M") from=$from${DEV:+ dev=$DEV}"
 

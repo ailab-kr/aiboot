@@ -25,6 +25,7 @@
 #   nvme-disk   the same on an NVMe disk: nvme module chain
 #   foreign-disk  an ext4 disk without a .gguf (like the Windows disk of the same PC): ignored
 #   nic-e1000e, nic-igb  Intel NICs instead of virtio-net: driver modules and DHCP on a real driver
+#   settings-file  a FAT disk with aiboot.txt ("aicollect=1 aictx=2048"): settings without kernel arguments
 # None of this shows that a real GPU works; that needs hardware (docs/hardware-boot-checklist.ko.md).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); source "$HERE/versions.sh"
@@ -53,6 +54,7 @@ nvme-disk|-drive if=none,id=nd,file=@DISK@,format=raw,readonly=on -device nvme,s
 foreign-disk|-drive file=@EMPTY@,if=virtio,format=raw,readonly=on||-|pass|model file=[^ ]* from=initramfs;ready ok=1
 nic-e1000e|@NIC=e1000e@||-|pass|net ip=10.0.2.15 dhcp=ok if=eth0;ready ok=1
 nic-igb|@NIC=igb@||-|pass|net ip=10.0.2.15 dhcp=ok if=eth0;ready ok=1
+settings-file|-drive file=@FATCFG@,if=virtio,format=raw,readonly=on||-|pass|settings file=aiboot.txt;collect end;ready ok=1
 EOF
 )
 # model disks for the storage scenarios: one holding the model under another name, one without any .gguf
@@ -64,6 +66,11 @@ if [ ! -s "$DISK" ]; then
 fi
 if [ ! -s "$EMPTY" ]; then
   S=$(mktemp -d "$WORK/.matrix.XXXXXX"); echo "not a model" > "$S/readme.txt"; truncate -s 16M "$EMPTY"; mkfs.ext4 -q -d "$S" "$EMPTY"; rm -rf "$S"
+fi
+FATCFG=$WORK/matrix/disk-settings.img
+if [ ! -s "$FATCFG" ]; then
+  mkfs.vfat -C -n AIBOOTCFG "$FATCFG" 8192 >/dev/null
+  printf '# matrix\naicollect=1 aictx=2048\n' > "$WORK/matrix/aiboot.txt"; mcopy -i "$FATCFG" "$WORK/matrix/aiboot.txt" ::/aiboot.txt
 fi
 [ $AMDPARTS = 1 ] && AL=amdgpu IL=xe,i915 || AL=none IL=none
 grep -qx 'lib/modules/nv/nvidia.ko' "$OUT/files.txt" && NN=" insmod=nodev" || NN=""
@@ -84,7 +91,7 @@ while IFS='|' read -r name qx kargs key want pats; do
   pats=${pats//@AMDLOADED@/$AL}; pats=${pats//@INTELLOADED@/$IL}; pats=${pats//@NVNOTE@/$NN}
   total=$((total + 1))
   K=""; [ "$key" != "-" ] && K=$key
-  qx=${qx//@DISK@/$DISK}; qx=${qx//@EMPTY@/$EMPTY}
+  qx=${qx//@DISK@/$DISK}; qx=${qx//@EMPTY@/$EMPTY}; qx=${qx//@FATCFG@/$FATCFG}
   nic=virtio-net-pci; case "$qx" in *@NIC=*@*) nic=${qx#*@NIC=}; nic=${nic%%@*}; qx=${qx/@NIC=$nic@/} ;; esac
   J=$(LOG=$OUT/$name.log QEMU_EXTRA="$qx" NIC="$nic" KEY="$K" PORT=$((18100 + total)) WAIT=240 \
       bash "$HERE/boot_qemu.sh" "$INITRD" "$MEM" "$SMP" "$kargs" 2>/dev/null | head -1)

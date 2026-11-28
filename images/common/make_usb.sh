@@ -39,6 +39,16 @@ mmd -i "$S/esp.img" ::/EFI ::/EFI/BOOT ::/aiboot
 mcopy -i "$S/esp.img" "$S/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$S/esp.img" "$WORK/vmlinuz" ::/aiboot/vmlinuz
 mcopy -i "$S/esp.img" "$INITRD" ::/aiboot/initrd.zst
+cat > "$S/aiboot.txt" <<'EOF'
+# aiboot settings. Words on lines that are not comments are read at boot; kernel arguments win.
+# Edit this file on any computer (this partition is FAT). Examples:
+#   aicollect=1      print the evidence report on the screen once the server is up
+#   aictx=8192       context size in tokens (default 4096)
+#   aiforce=cpu      do not use the GPU
+#   aishell=1        a root shell on the screen (whoever is at the screen becomes root)
+#   aikey=<key>      require this API key (anyone holding the stick can read it)
+EOF
+mcopy -i "$S/esp.img" "$S/aiboot.txt" ::/aiboot.txt   # settings read by init (docs/contract.md section 4)
 dd if="$S/esp.img" of="$OUT" bs=1M seek=$(( P1S / 2048 )) conv=notrunc,sparse status=none 2>/dev/null ||
   dd if="$S/esp.img" of="$OUT" bs=512 seek="$P1S" conv=notrunc status=none
 rm -f "$S/esp.img"

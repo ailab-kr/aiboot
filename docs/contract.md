@@ -77,6 +77,10 @@ gathers.
 | `aishell=1` | a root shell on the first console, for diagnosis (section 2) |
 | `aigpu=nvidia\|amd\|intel\|none` | test hook (RAM-boot images): take that vendor's path whatever the PCI bus shows, so that QEMU can exercise the NVIDIA and Intel paths |
 
+Settings file: the same words can be written in `aiboot.txt` on a FAT partition of the boot disk (the ESP of
+a stick, editable on any OS). They are read after the disks are found; a kernel argument wins over the file. The
+AMD image's EFI file takes no arguments, so this file is its only way to set them on a machine.
+
 ## 5. Model
 
 - One `.gguf` file. In the initramfs at `/models/`, or on a partition

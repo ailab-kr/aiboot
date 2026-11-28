@@ -37,6 +37,9 @@ bash make_usb.sh "$WORK/initrd_uni.zst" "$WORK/aiboot-unified.img" [model.gguf] 
 bash boot_usb_qemu.sh "$WORK/aiboot-unified.img" 4G 4                             # firmware -> /health
 ```
 
+The ESP holds `aiboot.txt`, a commented settings file (`aicollect=1`, `aictx=`, `aiforce=`, `aishell=`, `aikey=`)
+that can be edited on any OS; kernel arguments win over it.
+
 Writing the file to a stick erases the stick and is done by hand (dd, Rufus, balenaEtcher). GRUB and the AMD
 EFI file are not signed: Secure Boot must be off. For the AMD image the same layout comes from
 `../amd-buildroot/scripts/make-disks.sh efi`.
@@ -64,7 +67,19 @@ It prints one Markdown table. A scenario is `ok` when `smoke.py` gives the expec
 | nvme-disk | `nvme` with the same disk | NVMe driver |
 | foreign-disk | an ext4 disk without a `.gguf` | other disks of the PC are ignored |
 | nic-e1000e, nic-igb | Intel NIC models instead of virtio-net | NIC drivers, waiting for the link, DHCP |
+| settings-file | a FAT disk with `aiboot.txt` | settings without kernel arguments (needs `nls_iso8859-1` in the Ubuntu kernel) |
 
 Scenarios an image cannot run (no lavapipe, no `aigpu=` hook) are listed as skipped. What none of this shows:
 that a real GPU, a real Realtek NIC or a real USB stick works. That needs the hardware day
 ([`docs/hardware-boot-checklist.ko.md`](../../docs/hardware-boot-checklist.ko.md)).
+
+## Memory needed (QEMU, Qwen3-0.6B Q8_0, 2026-11-28)
+
+| Image | Boots with | Fails with |
+|---|---|---|
+| AMD Buildroot (model on a disk) | 768 MB | 512 MB |
+| NVIDIA (model packed) | 3 GB | 2 GB |
+| unified (model packed) | 4 GB | 3 GB |
+
+A RAM-boot image holds the compressed and the unpacked initramfs at once while unpacking; a model on a partition
+instead of packed lowers this by about the model's size twice.
