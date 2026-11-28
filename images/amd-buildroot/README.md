@@ -164,7 +164,7 @@ kernel starts.
 ## Checked with `images/common/test_matrix.sh` (2026-11-28, QEMU/KVM nested in WSL2, 4 GB, 4 vCPU, no GPU)
 
 `KERNEL=<output>/images/bzImage bash ../common/test_matrix.sh <output>/images/rootfs.cpio.zst 4G 4` attaches the
-model disk to every scenario. 12 of 12 as expected (intel, nvidia, lavapipe skipped: no `aigpu=` hook, no
+model disk to every scenario. 13 of 13 as expected (final round, with the settings-file scenario) (intel, nvidia, lavapipe skipped: no `aigpu=` hook, no
 lavapipe): no display device, VGA, `ati-vga` (AMD vendor ID, render-node wait), `aiforce=cpu aictx=2048`, key with
 and without (key never on the console), `aicollect=1`, the model on a USB stick and on an NVMe disk, a foreign
 disk without a model (skipped, model taken from the second disk), and Intel e1000e / igb NICs. `/health` after
