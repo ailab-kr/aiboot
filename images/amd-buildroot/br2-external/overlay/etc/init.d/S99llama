@@ -12,8 +12,15 @@
 #
 # Model: the first *.gguf in /models, packed into the initramfs or on a
 # partition that holds one (a partition wins; USB disks are waited for).
+#
+# NVIDIA (all-vendor image): the open kernel modules are in the image, NVIDIA's
+# user space and GSP firmware are not. They are unpacked at boot from NVIDIA's
+# own driver package, NVIDIA-Linux-x86_64-<version>.run, copied onto any
+# partition (next to the model), when the image does not carry them.
 LOG=/var/log/llama-server.log
 PORT=8080
+ICD=/usr/share/vulkan/icd.d
+PARTS="/dev/sd[a-z][0-9]* /dev/vd[a-z][0-9]* /dev/nvme[0-9]n[0-9]p[0-9]* /dev/sd[a-z] /dev/vd[a-z]"
 
 say() { echo "[aiboot] $(cut -d' ' -f1 /proc/uptime)s $*" > /dev/console; }
 
@@ -27,7 +34,7 @@ arg() {  # value of setting $1, empty when absent
 }
 load_settings() {  # first FAT partition with an aiboot.txt -> $SETTINGS, $SDEV (sets globals: no subshell)
   mkdir -p /mnt/esp
-  for d in /dev/sd[a-z][0-9]* /dev/vd[a-z][0-9]* /dev/nvme[0-9]n[0-9]p[0-9]* /dev/sd[a-z] /dev/vd[a-z]; do
+  for d in $PARTS; do
     [ -b "$d" ] || continue
     mount -t vfat -o ro "$d" /mnt/esp 2>/dev/null || continue
     if [ -f /mnt/esp/aiboot.txt ]; then
@@ -64,12 +71,49 @@ driver_stage() {
   fi
   # firmware loading can finish after init starts: wait a little for the device node
   n=0
-  if [ "$vendor" = amd ] || [ "$loaded" = nvidia ]; then
+  if [ "$vendor" = amd ] || [ "$vendor" = intel ] || [ "$loaded" = nvidia ]; then
     while [ ! -e /dev/dri/renderD128 ] && [ ! -e /dev/nvidia0 ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
   fi
   ok=0; { [ -e /dev/dri/renderD128 ] || [ -e /dev/nvidia0 ]; } && ok=1
   # builtin=amdgpu only says the driver is in the kernel, not that it bound a GPU.
-  say "driver ok=$ok loaded=$loaded$note render=$(ls /dev/dri 2>/dev/null | grep render | head -1) builtin=$([ -d /sys/module/amdgpu ] && echo amdgpu || echo none)"
+  b=$(for m in amdgpu i915 xe; do [ -d /sys/module/$m ] && echo $m; done | tr '\n' ',' | sed 's/,$//')
+  say "driver ok=$ok loaded=$loaded$note render=$(ls /dev/dri 2>/dev/null | grep render | head -1) builtin=${b:-none}"
+}
+
+# NVIDIA's user space from its driver package on a partition (see the top of this file). The version must be the
+# one the open modules were built for; another version is named on the console, not used.
+NVLIBS="libGLX_nvidia.so libnvidia-glcore.so libnvidia-glvkspirv.so libnvidia-gpucomp.so libnvidia-glsi.so libnvidia-tls.so"
+nv_unpack() {  # $1 = driver package, $2 = version
+  command -v zstd >/dev/null || return 1
+  # a makeself archive: the tar.zst payload starts at line $skip (the header's own "tail -n +$skip")
+  skip=$(head -n 20 "$1" | sed -n 's/^skip=\([0-9][0-9]*\)$/\1/p' | head -1); [ -n "$skip" ] || return 1
+  X=/run/nvx; rm -rf $X; mkdir -p $X
+  list="nvidia_icd.json"
+  for f in gsp_ga10x gsp_tu10x ucodes_ga10x ucodes_tu10x; do list="$list firmware/$f.bin"; done
+  for f in $NVLIBS; do list="$list $f.$2"; done
+  tail -n +"$skip" "$1" | zstd -dcq | tar -x -f - -C $X $list 2>/dev/null || { rm -rf $X; return 1; }
+  [ -s "$X/libGLX_nvidia.so.$2" ] && [ -s "$X/firmware/gsp_ga10x.bin" ] || { rm -rf $X; return 1; }
+  mkdir -p "/lib/firmware/nvidia/$2" $ICD
+  mv $X/firmware/* "/lib/firmware/nvidia/$2/"
+  for f in $NVLIBS; do mv "$X/$f.$2" /usr/lib/; done
+  ln -sf "libGLX_nvidia.so.$2" /usr/lib/libGLX_nvidia.so.0
+  sed 's|"library_path": ".*"|"library_path": "/usr/lib/libGLX_nvidia.so.0"|' $X/nvidia_icd.json > $ICD/nvidia_icd.json
+  rm -rf $X
+}
+nvuser_stage() {
+  V=$(cat /lib/modules/nv/version 2>/dev/null); want=NVIDIA-Linux-x86_64-$V.run src=none other= at=
+  mkdir -p /mnt/nv
+  for d in $PARTS; do
+    [ -b "$d" ] || continue
+    mount -o ro "$d" /mnt/nv 2>/dev/null || continue
+    if [ -f "/mnt/nv/$want" ]; then
+      at=$d; if nv_unpack "/mnt/nv/$want" "$V"; then src=disk; else src=error; fi
+      umount /mnt/nv; break
+    fi
+    o=$(ls /mnt/nv/NVIDIA-Linux-x86_64-*.run 2>/dev/null | head -1); [ -n "$o" ] && other=$(basename "$o")
+    umount /mnt/nv
+  done
+  say "nvuser from=$src want=$want${at:+ dev=$at}${other:+ found=$other}"
 }
 
 net_stage() {
@@ -101,7 +145,11 @@ usb_pending() {  # a USB mass-storage interface without a disk yet
 start() {
   say "userspace"
   gpu_stage
-  driver_stage
+  # NVIDIA without its user space in the image: the driver package is on a disk, so load the modules (their GSP
+  # firmware comes from that package) after the disks are found
+  NVLATE=0
+  [ "$vendor" = nvidia ] && [ -e /lib/modules/nv/nvidia.ko ] && [ ! -e $ICD/nvidia_icd.json ] && NVLATE=1
+  [ $NVLATE = 0 ] && driver_stage
   net_stage
 
   # A partition holding a *.gguf wins over a model packed into the initramfs. USB sticks show up a few seconds
@@ -125,6 +173,7 @@ start() {
     if [ $n -ge 10 ] && ! usb_pending; then sleep 0.5; scan_disks; break; fi
     sleep 0.1; n=$((n + 1))
   done
+  [ $NVLATE = 1 ] && { nvuser_stage; driver_stage; }
   M=$(ls /models/*.gguf 2>/dev/null | head -1)
   [ -z "$M" ] && { say "model file=none"; exit 1; }
   SDEV=; load_settings
@@ -136,10 +185,11 @@ start() {
   # -lv 4: newer llama.cpp prints the device list and the model buffer placement only at this verbosity
   set -- -m "$M" --alias "$name" --host 0.0.0.0 --port "$PORT" -lv 4 -c "$(arg aictx | grep -E '^[0-9]+$' || echo 4096)"
   engine=vulkan
-  ICD=/usr/share/vulkan/icd.d
   case $vendor in
-    nvidia) [ -e $ICD/nvidia_icd.json ] && export VK_ICD_FILENAMES=$ICD/nvidia_icd.json ;;
+    # only with nvidia.ko loaded: NVIDIA's ICD is of no use without it (Vulkan then searches all ICDs)
+    nvidia) [ "$loaded" = nvidia ] && [ -e $ICD/nvidia_icd.json ] && export VK_ICD_FILENAMES=$ICD/nvidia_icd.json ;;
     amd)    f=$(ls $ICD/radeon_icd*.json 2>/dev/null | head -1); [ -n "$f" ] && export VK_ICD_FILENAMES=$f ;;
+    intel)  f=$(ls $ICD/intel_icd*.json 2>/dev/null | head -1); [ -n "$f" ] && export VK_ICD_FILENAMES=$f ;;
   esac
   if [ "$(arg aiforce)" = cpu ]; then set -- "$@" -ngl 0; engine=cpu; else set -- "$@" -ngl 99; fi
   auth=none

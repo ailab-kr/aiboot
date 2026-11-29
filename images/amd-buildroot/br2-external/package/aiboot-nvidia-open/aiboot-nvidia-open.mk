@@ -25,6 +25,7 @@ endef
 define AIBOOT_NVIDIA_OPEN_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/kernel-open/nvidia.ko $(TARGET_DIR)/lib/modules/nv/nvidia.ko
 	$(INSTALL) -D -m 0644 $(@D)/kernel-open/nvidia-uvm.ko $(TARGET_DIR)/lib/modules/nv/nvidia-uvm.ko
+	echo $(AIBOOT_NVIDIA_OPEN_VERSION) > $(TARGET_DIR)/lib/modules/nv/version
 endef
 
 $(eval $(generic-package))

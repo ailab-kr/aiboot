@@ -1,7 +1,16 @@
-# Appended to aiboot_amd_defconfig by `AIBOOT_CONFIG=all scripts/build.sh`: the same small image plus NVIDIA.
-# NVIDIA open kernel modules built for this kernel; the NVIDIA Vulkan ICD (copied in by post-build.sh from
-# $AIBOOT_NV_PARTS) links against libX11 and libXext.
+# Appended to aiboot_amd_defconfig by `AIBOOT_CONFIG=all scripts/build.sh`: the same small image plus Intel and
+# NVIDIA. Everything here is redistributable; NVIDIA's own user space is not in it (see post-build.sh).
+#
+# Intel: Mesa's ANV Vulkan driver (its build needs host LLVM, libclc and the SPIR-V translator: the first build
+# takes much longer), the i915 and xe kernel drivers (kernel-intel.fragment) and their firmware.
+BR2_PACKAGE_MESA3D_VULKAN_DRIVER_INTEL=y
+BR2_PACKAGE_LINUX_FIRMWARE_I915=y
+BR2_PACKAGE_LINUX_FIRMWARE_XE=y
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AIBOOT_PATH)/kernel.fragment $(BR2_EXTERNAL_AIBOOT_PATH)/kernel-intel.fragment"
+# NVIDIA: the open kernel modules built for this kernel. The NVIDIA Vulkan ICD links against libX11 and libXext;
+# zstd unpacks NVIDIA's driver package from the stick at boot (S99llama).
 BR2_PACKAGE_AIBOOT_NVIDIA_OPEN=y
 BR2_PACKAGE_XORG7=y
 BR2_PACKAGE_XLIB_LIBX11=y
 BR2_PACKAGE_XLIB_LIBXEXT=y
+BR2_PACKAGE_ZSTD=y

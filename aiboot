@@ -12,9 +12,10 @@
 #   ./aiboot boot-usb OUT.img                boot that file as a USB stick under OVMF and check it
 #
 # Everything goes under $AIBOOT_HOME (default ./work): work/amd (Buildroot), work/ram (NVIDIA and unified).
-# Targets: amd = Buildroot, AMD Radeon (RADV), small; all = the same Buildroot image plus NVIDIA (open modules
-# built for its kernel, NVIDIA Vulkan ICD); nvidia = Ubuntu kernel + NVIDIA open modules + Vulkan;
-# unified = NVIDIA + AMD + Intel + CPU in one initramfs. See README.md and docs/contract.md.
+# Targets: amd = Buildroot, AMD Radeon (RADV), small; all = the same Buildroot image plus Intel (ANV, i915/xe)
+# and NVIDIA (open modules built for its kernel; NVIDIA's user space is read at boot from NVIDIA's driver package
+# on the stick, or copied in with AIBOOT_NV_BAKE=1 for a private build); nvidia = Ubuntu kernel + NVIDIA open
+# modules + Vulkan; unified = NVIDIA + AMD + Intel + CPU in one initramfs. See README.md and docs/contract.md.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=${AIBOOT_HOME:-$ROOT/work}
@@ -26,8 +27,14 @@ mkdir -p "$AIBOOT_WORK" "$WORK"
 die() { echo "aiboot: $*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
 target() { case "${1:-}" in amd|all|nvidia|unified) ;; *) die "target must be amd, all, nvidia or unified" ;; esac; }
-# amd and all share the Buildroot download cache; all has its own output directory (output-all)
-br_env() { if [ "$1" = all ]; then export AIBOOT_CONFIG=all AIBOOT_NV_PARTS=$WORK/nv SFX=-all; else export AIBOOT_CONFIG=amd SFX=; fi; }
+# amd and all share the Buildroot download cache; all has its own output directory (output-all, or output-all-nv
+# with NVIDIA's user space copied in: AIBOOT_NV_BAKE=1, never to be published)
+br_env() {
+  if [ "$1" = all ] && [ "${AIBOOT_NV_BAKE:-0}" = 1 ]; then export AIBOOT_CONFIG=all AIBOOT_NV_PARTS=$WORK/nv SFX=-all-nv
+  elif [ "$1" = all ]; then export AIBOOT_CONFIG=all AIBOOT_NV_PARTS= SFX=-all
+  else export AIBOOT_CONFIG=amd SFX=; fi
+}
+nv_parts() { [ -z "${AIBOOT_NV_PARTS:-}" ] || [ -d "$WORK/nv" ] || { step "fetch NVIDIA parts"; bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }; }
 
 doctor() {
   local bad=0 c
@@ -68,7 +75,7 @@ build() {
       br_env "$1"
       [ -f "$AIBOOT_WORK/buildroot-2026.08.2/Makefile" ] && [ -s "$AIBOOT_WORK/models/Qwen3-0.6B-Q8_0.gguf" ] ||
         { step "fetch (Buildroot, test model)"; bash "$AMD/fetch.sh"; }
-      [ "$1" = all ] && { [ -d "$WORK/nv" ] || { step "fetch NVIDIA parts"; bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }; }
+      nv_parts
       step "build $1 (split form: kernel + rootfs.cpio.zst)"; bash "$AMD/build.sh" ;;
     nvidia|unified)
       [ -s "$WORK/vmlinuz" ] || { step "fetch base (Ubuntu kernel, busybox, model, llama.cpp)"; bash "$COM/fetch_base.sh"; }
@@ -102,7 +109,7 @@ usb() {
   case $1 in
     amd|all)
       br_env "$1"
-      [ "$1" = all ] && { [ -d "$WORK/nv" ] || bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }
+      nv_parts
       bash "$AMD/build.sh" --efi
       if [ "$model" = none ]; then
         bash "$AMD/make-disks.sh" stick
@@ -127,6 +134,6 @@ case $cmd in
   test) test_ "${1:-}" ;;
   usb) usb "$@" ;;
   boot-usb) [ -f "${1:-}" ] || die "usage: aiboot boot-usb OUT.img"; bash "$COM/boot_usb_qemu.sh" "$1" "${2:-6G}" "${3:-8}" ;;
-  help|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
   *) die "unknown command: $cmd (try ./aiboot help)" ;;
 esac
