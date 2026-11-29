@@ -2,7 +2,7 @@
 
 **PC를 켜면, 로컬 LLM 서버가 됩니다.**
 
-[English](README.md) · **한국어**
+[English](README.md) · **한국어** · [소개 페이지](https://ailab-kr.github.io/aiboot/)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Status: research](https://img.shields.io/badge/status-research-orange.svg)
@@ -310,6 +310,7 @@ aiboot은 믿을 수 있는 네트워크에서 쓰도록 만들었습니다. 다
 | [`docs/contract.md`](docs/contract.md) | 모든 대상이 지키는 규약: API, 포트, 부팅 로그, 설정 |
 | [`docs/results/`](docs/results/) | 날짜별 측정값과 조건 |
 | [`docs/hardware-boot-checklist.ko.md`](docs/hardware-boot-checklist.ko.md) | 실제 PC 첫 부팅 절차 |
+| [`site/`](site/index.html) | 소개 페이지(한국어). `.github/workflows/pages.yml`이 GitHub Pages로 배포 |
 | [`experiments/llm-asm/`](experiments/llm-asm/README.md) | 운영체제 없이 LLM을 부팅하는 실험 기록 |
 
 ## 로드맵
