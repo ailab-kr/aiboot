@@ -268,8 +268,8 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
         <table>
           <thead><tr><th>이미지</th><th>기반</th><th>AMD</th><th>엔비디아</th><th>인텔</th><th class="n">크기</th><th class="n">최소 RAM</th><th>공개 배포</th></tr></thead>
           <tbody>
-            <tr><td><code>amd</code></td><td>Buildroot, Linux 7.1</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="cpu">CPU</td><td class="n">약 40 MB</td><td class="n">768 MB</td><td class="soon">준비 중</td></tr>
-            <tr><td><code>all</code></td><td>Buildroot</td><td class="yes">GPU</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="n">약 157 MB</td><td class="n">1.5 GB</td><td class="cpu">검토 전</td></tr>
+            <tr><td><code>amd</code></td><td>Buildroot, Linux 7.1</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="cpu">CPU</td><td class="n">약 40 MB</td><td class="n">768 MB</td><td class="cpu">직접 빌드</td></tr>
+            <tr><td><code>all</code></td><td>Buildroot</td><td class="yes">GPU</td><td class="yes">GPU*</td><td class="yes">GPU</td><td class="n">약 63 MB</td><td class="n">1.5 GB</td><td class="yes">공개(미리보기)</td></tr>
             <tr><td><code>nvidia</code></td><td>Ubuntu 커널, RAM 부팅</td><td class="cpu">CPU</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="n">약 160 MB</td><td class="n">3 GB</td><td class="cpu">검토 전</td></tr>
             <tr><td><code>unified</code></td><td>Ubuntu 커널, RAM 부팅</td><td class="yes">GPU</td><td class="yes">GPU</td><td class="yes">GPU</td><td class="n">약 260 MB</td><td class="n">4 GB</td><td class="cpu">검토 전</td></tr>
           </tbody>
@@ -277,12 +277,12 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
       </div>
       <div class="legend"><span><span class="yes">GPU</span>: 그 GPU용 드라이버와 Vulkan 경로가 들어 있음(QEMU에서 확인, 실기 미확인)</span><span><span class="cpu">CPU</span>: CPU로 대신 실행</span></div>
       <div class="col">
-        <p class="src">크기는 모델 제외, 최소 RAM은 Qwen3-0.6B Q8_0 기준. 엔비디아 부품이 든 이미지는 엔비디아 사용자 공간·펌웨어의 재배포 조건을 검토하기 전이라 공개하지 않습니다. Apple Silicon Mac은 부팅 대신 <code>hosts/macos</code>로 같은 API를 제공합니다.</p>
+        <p class="src">크기는 모델 제외(<code>all</code>은 커널 18 MB + rootfs 44.6 MB, zstd), 최소 RAM은 Qwen3-0.6B Q8_0 기준(<code>all</code>은 인텔 추가 전 측정). * 엔비디아는 사용자가 엔비디아 공식 드라이버 패키지를 USB에 복사할 때만 GPU로 돕니다. <code>nvidia</code>·<code>unified</code>는 엔비디아 파일을 이미지 안에 넣으므로 공개하지 않습니다. AMD 펌웨어는 지금 Radeon 740M/760M/780M용만 들어 있습니다. Apple Silicon Mac은 부팅 대신 <code>hosts/macos</code>로 같은 API를 제공합니다.</p>
         <h3>어떤 이미지를 고르나</h3>
         <ul class="steps">
-          <li>AMD Radeon PC(Radeon 780M 같은 내장 그래픽 포함): <code>amd</code></li>
-          <li>AMD와 엔비디아 PC가 섞여 있으면: <code>all</code></li>
-          <li>인텔 그래픽이거나 GPU를 미리 알 수 없으면: <code>unified</code></li>
+          <li>대부분의 PC: 공개 이미지 <code>all</code>(AMD, 인텔, 엔비디아, CPU)</li>
+          <li>AMD 내장 그래픽 PC만 쓰고 가장 작은 이미지가 필요하면: <code>amd</code>(직접 빌드)</li>
+          <li>엔비디아 파일을 이미지 안에 넣은 개인용: <code>unified</code>(직접 빌드)</li>
         </ul>
       </div>
     </div>
@@ -327,10 +327,17 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
     <div class="wrap">
       <div class="col">
         <p class="eyebrow">받기</p>
-        <h2>소스를 받아 직접 빌드하거나, 완성 이미지를 기다리세요</h2>
+        <h2>USB 이미지를 받거나, 소스로 직접 빌드하세요</h2>
       </div>
       <div class="dl">
         <div class="dl-card primary">
+          <span class="pill warn">미리보기 v0.1.0</span>
+          <h3>USB 이미지 (AMD·인텔·엔비디아)</h3>
+          <p>모델 없는 이미지, 압축 94 MB(풀면 3.7 GB, 4 GB USB). 실제 PC 부팅은 아직 확인 전. 체크섬과 GPL 소스 묶음은 릴리스 페이지에 있습니다.</p>
+          <a class="btn" href="https://github.com/ailab-kr/aiboot/releases/download/v0.1.0-preview/aiboot-all-v0.1.0-preview.img.xz">이미지 받기 (.img.xz)</a>
+          <a href="https://github.com/ailab-kr/aiboot/releases/tag/v0.1.0-preview" target="_blank" rel="noopener" class="small">릴리스 노트·체크섬</a>
+        </div>
+        <div class="dl-card">
           <span class="pill ok">바로 받기</span>
           <h3>소스 코드 (zip)</h3>
           <p>main 브랜치 전체: 빌드 스크립트, 시나리오 시험, 문서. Apache-2.0.</p>
@@ -342,18 +349,12 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
           <p>업데이트를 따라가려면 git으로 받습니다.</p>
           <a class="btn" href="https://github.com/ailab-kr/aiboot" target="_blank" rel="noopener">GitHub 열기</a>
         </div>
-        <div class="dl-card">
-          <span class="pill warn">준비 중</span>
-          <h3>AMD USB 이미지</h3>
-          <p>모델 없는 미리보기 이미지와 GPL 소스 묶음을 GitHub 릴리스로 올릴 예정입니다. 엔비디아가 든 이미지는 재배포 조건 검토 뒤에.</p>
-          <a class="btn" href="https://github.com/ailab-kr/aiboot/releases" target="_blank" rel="noopener">릴리스 보기</a>
-        </div>
       </div>
       <div class="col">
-        <h3>완성 이미지가 나오면 (사용 순서)</h3>
+        <h3>사용 순서</h3>
         <ol class="steps">
           <li>이미지를 4GB 이상 USB에 씁니다(Rufus, balenaEtcher). <b>USB 내용이 지워집니다.</b> 장치를 두 번 확인하세요.</li>
-          <li>USB의 <code>AIBOOT</code> 드라이브에 모델 파일(<code>.gguf</code>) 하나를 복사합니다. 예: Qwen3-4B-Q4_K_M. FAT32라 파일 하나는 4GB까지입니다.</li>
+          <li>USB의 <code>AIBOOT</code> 드라이브에 모델 파일(<code>.gguf</code>) 하나를 복사합니다. 예: <a href="https://huggingface.co/Qwen/Qwen3-4B-GGUF" target="_blank" rel="noopener">Qwen3-4B-Q4_K_M</a>. FAT32라 파일 하나는 4GB까지입니다.<br><b>엔비디아 PC만:</b> 엔비디아 드라이버 패키지 <a href="https://download.nvidia.com/XFree86/Linux-x86_64/615.71.09/NVIDIA-Linux-x86_64-615.71.09.run"><code>NVIDIA-Linux-x86_64-615.71.09.run</code></a>(505 MB)도 이름 그대로 복사합니다. PC에 설치되지 않고, 부팅할 때마다 RAM에 풀어 씁니다.</li>
           <li>필요하면 같은 드라이브의 <code>aiboot.txt</code>를 고칩니다(API 키, 문맥 길이).</li>
           <li>Secure Boot를 끄고, 랜 케이블을 꽂고, 부팅 메뉴에서 이번 한 번만 USB를 고릅니다.</li>
           <li>화면의 <code>net</code> 줄에 나온 주소의 8080 포트로 접속합니다.</li>
@@ -438,7 +439,7 @@ print(r.choices[0].message.content)</pre></div>
         <h3>로드맵</h3>
         <ol class="road">
           <li><span>다음</span><div>실제 PC 첫 부팅: Radeon 780M, 그다음 RTX 5070 Ti. GPU 사용을 위 세 기준으로 증명합니다.</div></li>
-          <li><span>이미지</span><div>AMD 미리보기 이미지 공개. 인텔(Mesa ANV)을 작은 이미지에 추가. 엔비디아는 오픈소스 드라이버(NVK)와 공식 드라이버를 비교한 뒤 정합니다.</div></li>
+          <li><span>이미지</span><div>AMD 그래픽카드(내장 그래픽 외) 펌웨어 추가. 엔비디아 오픈소스 드라이버(NVK)를 공식 드라이버와 비교해, 충분히 빠르면 드라이버 파일 복사 없이 쓰도록 바꿉니다.</div></li>
           <li><span>운영</span><div>모델 교체, 여러 사용자(<code>-np</code>, 문맥 길이와 메모리), 이미지 업데이트와 되돌리기, 여러 사용자용 엔비디아 이미지에서 vLLM 검토.</div></li>
           <li><span>신뢰</span><div>서명된 부팅 체인으로 Secure Boot 지원, 재배포 조건 검토.</div></li>
         </ol>
@@ -456,7 +457,7 @@ print(r.choices[0].message.content)</pre></div>
         <details><summary>질문 내용이 밖으로 나가나요?</summary><p>aiboot 서버 자체는 밖으로 아무것도 보내지 않습니다. 같은 네트워크에서 서버에 접속할 수 있는 사람은 쓸 수 있으니 키를 거세요. 웹 검색 기능이 있는 클라이언트를 붙이면 그 클라이언트가 검색어를 밖으로 보냅니다.</p></details>
         <details><summary>여러 명이 동시에 쓸 수 있나요?</summary><p>쓸 수는 있지만 여러 사용자에 맞춰 조정하지는 않았습니다. Ubuntu 기반 이미지는 요청 슬롯 하나로, Buildroot 이미지는 llama-server 기본값으로 서버를 띄웁니다. 여러 사용자용 설정과, 엔비디아 GPU에서 처리량이 높은 vLLM 이미지는 로드맵에 있습니다.</p></details>
         <details><summary>Mac에서는요?</summary><p>Apple Silicon Mac은 이 이미지로 부팅하지 않습니다. 저장소의 <code>hosts/macos</code>가 같은 API를 launchd 사용자 서비스로 띄웁니다.</p></details>
-        <details><summary>왜 엔비디아 이미지는 내려받을 수 없나요?</summary><p>엔비디아 GPU를 쓰려면 엔비디아의 독점 사용자 공간 드라이버와 펌웨어가 필요한데, 그 재배포 조건을 아직 검토하지 않았습니다. 그때까지는 저장소에서 직접 빌드하세요.</p></details>
+        <details><summary>엔비디아는 왜 드라이버 파일을 따로 복사해야 하나요?</summary><p>엔비디아 GPU를 쓰려면 엔비디아의 독점 사용자 공간 드라이버와 펌웨어가 필요한데, 그 재배포 조건을 아직 검토하지 않아 이미지에 넣지 않았습니다. 엔비디아 사이트에서 직접 받은 드라이버 패키지를 USB에 두면, aiboot이 부팅할 때 필요한 파일만 RAM에 풀어 씁니다. 버전은 615.71.09와 정확히 같아야 하고, 다른 버전이면 화면에 그 이름이 나오고 쓰지 않습니다.</p></details>
       </div>
     </div>
   </section>
@@ -508,8 +509,8 @@ print(r.choices[0].message.content)</pre></div>
         <table>
           <thead><tr><th>Image</th><th>Base</th><th>AMD</th><th>NVIDIA</th><th>Intel</th><th class="n">Size</th><th class="n">Min RAM</th><th>Published</th></tr></thead>
           <tbody>
-            <tr><td><code>amd</code></td><td>Buildroot, Linux 7.1</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="cpu">CPU</td><td class="n">~40 MB</td><td class="n">768 MB</td><td class="soon">coming</td></tr>
-            <tr><td><code>all</code></td><td>Buildroot</td><td class="yes">GPU</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="n">~157 MB</td><td class="n">1.5 GB</td><td class="cpu">not reviewed</td></tr>
+            <tr><td><code>amd</code></td><td>Buildroot, Linux 7.1</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="cpu">CPU</td><td class="n">~40 MB</td><td class="n">768 MB</td><td class="cpu">build it</td></tr>
+            <tr><td><code>all</code></td><td>Buildroot</td><td class="yes">GPU</td><td class="yes">GPU*</td><td class="yes">GPU</td><td class="n">~63 MB</td><td class="n">1.5 GB</td><td class="yes">published (preview)</td></tr>
             <tr><td><code>nvidia</code></td><td>Ubuntu kernel, RAM boot</td><td class="cpu">CPU</td><td class="yes">GPU</td><td class="cpu">CPU</td><td class="n">~160 MB</td><td class="n">3 GB</td><td class="cpu">not reviewed</td></tr>
             <tr><td><code>unified</code></td><td>Ubuntu kernel, RAM boot</td><td class="yes">GPU</td><td class="yes">GPU</td><td class="yes">GPU</td><td class="n">~260 MB</td><td class="n">4 GB</td><td class="cpu">not reviewed</td></tr>
           </tbody>
@@ -517,12 +518,12 @@ print(r.choices[0].message.content)</pre></div>
       </div>
       <div class="legend"><span><span class="yes">GPU</span>: the driver and Vulkan path for that GPU are in the image (checked in QEMU, not on hardware)</span><span><span class="cpu">CPU</span>: runs on the CPU instead</span></div>
       <div class="col">
-        <p class="src">Sizes without a model; minimum RAM with Qwen3-0.6B Q8_0. Images with NVIDIA parts are not published until the redistribution terms of NVIDIA's user space and firmware are reviewed. Apple-silicon Macs are not booted; <code>hosts/macos</code> serves the same API there.</p>
+        <p class="src">Sizes without a model (<code>all</code>: 18 MB kernel + 44.6 MB rootfs, zstd); minimum RAM with Qwen3-0.6B Q8_0 (<code>all</code> measured before Intel was added). * NVIDIA runs on the GPU only when you copy NVIDIA's official driver package onto the stick. <code>nvidia</code> and <code>unified</code> carry NVIDIA's files inside, so they are not published. AMD firmware covers the Radeon 740M/760M/780M only for now. Apple-silicon Macs are not booted; <code>hosts/macos</code> serves the same API there.</p>
         <h3>Which image</h3>
         <ul class="steps">
-          <li>AMD Radeon PCs, integrated graphics such as the Radeon 780M included: <code>amd</code></li>
-          <li>A mix of AMD and NVIDIA PCs: <code>all</code></li>
-          <li>Intel graphics, or a GPU you do not know in advance: <code>unified</code></li>
+          <li>Most PCs: the published image <code>all</code> (AMD, Intel, NVIDIA, CPU)</li>
+          <li>Only AMD integrated-graphics PCs and the smallest image: <code>amd</code> (build it)</li>
+          <li>NVIDIA's files inside the image, for private use: <code>unified</code> (build it)</li>
         </ul>
       </div>
     </div>
@@ -567,10 +568,17 @@ print(r.choices[0].message.content)</pre></div>
     <div class="wrap">
       <div class="col">
         <p class="eyebrow">Get it</p>
-        <h2>Build it from source, or wait for a ready image</h2>
+        <h2>Download the stick image, or build it from source</h2>
       </div>
       <div class="dl">
         <div class="dl-card primary">
+          <span class="pill warn">preview v0.1.0</span>
+          <h3>USB image (AMD, Intel, NVIDIA)</h3>
+          <p>No model included; 94 MB compressed (3.7 GB written, a 4 GB stick). Not booted on a real PC yet. Checksums and the GPL source bundle are on the release page.</p>
+          <a class="btn" href="https://github.com/ailab-kr/aiboot/releases/download/v0.1.0-preview/aiboot-all-v0.1.0-preview.img.xz">Download image (.img.xz)</a>
+          <a href="https://github.com/ailab-kr/aiboot/releases/tag/v0.1.0-preview" target="_blank" rel="noopener" class="small">Release notes, checksums</a>
+        </div>
+        <div class="dl-card">
           <span class="pill ok">available</span>
           <h3>Source code (zip)</h3>
           <p>The whole main branch: build scripts, scenario tests, documents. Apache-2.0.</p>
@@ -582,18 +590,12 @@ print(r.choices[0].message.content)</pre></div>
           <p>Clone it to follow updates.</p>
           <a class="btn" href="https://github.com/ailab-kr/aiboot" target="_blank" rel="noopener">Open on GitHub</a>
         </div>
-        <div class="dl-card">
-          <span class="pill warn">coming</span>
-          <h3>AMD USB image</h3>
-          <p>A preview image without a model, with the GPL source bundle, as a GitHub release. Images with NVIDIA parts after the redistribution review.</p>
-          <a class="btn" href="https://github.com/ailab-kr/aiboot/releases" target="_blank" rel="noopener">Releases</a>
-        </div>
       </div>
       <div class="col">
-        <h3>Once the image is out</h3>
+        <h3>Use it</h3>
         <ol class="steps">
           <li>Write the image to a 4 GB or larger stick (Rufus, balenaEtcher). <b>This erases the stick;</b> check the device twice.</li>
-          <li>Copy one model file (<code>.gguf</code>) onto the stick's <code>AIBOOT</code> drive, for example Qwen3-4B-Q4_K_M. FAT32 limits a file to 4 GB.</li>
+          <li>Copy one model file (<code>.gguf</code>) onto the stick's <code>AIBOOT</code> drive, for example <a href="https://huggingface.co/Qwen/Qwen3-4B-GGUF" target="_blank" rel="noopener">Qwen3-4B-Q4_K_M</a>. FAT32 limits a file to 4 GB.<br><b>NVIDIA PCs only:</b> also copy NVIDIA's driver package <a href="https://download.nvidia.com/XFree86/Linux-x86_64/615.71.09/NVIDIA-Linux-x86_64-615.71.09.run"><code>NVIDIA-Linux-x86_64-615.71.09.run</code></a> (505 MB), unrenamed. Nothing is installed on the PC; it is unpacked into RAM at each boot.</li>
           <li>Optionally edit <code>aiboot.txt</code> on that drive (API key, context size).</li>
           <li>Turn Secure Boot off, plug in a network cable, and pick the stick once in the boot menu.</li>
           <li>Connect to port 8080 at the address on the <code>net</code> line.</li>
@@ -678,7 +680,7 @@ print(r.choices[0].message.content)</pre></div>
         <h3>Roadmap</h3>
         <ol class="road">
           <li><span>next</span><div>First boot on real PCs: the Radeon 780M, then an RTX 5070 Ti, proving GPU use by the three checks above.</div></li>
-          <li><span>images</span><div>Publish the AMD preview image. Add Intel (Mesa ANV) to the small image. Decide NVIDIA after comparing the open driver (NVK) with the official one.</div></li>
+          <li><span>images</span><div>Firmware for AMD graphics cards beyond the integrated ones. Compare NVIDIA's open driver (NVK) with the official one; if it is fast enough, NVIDIA PCs need no driver package.</div></li>
           <li><span>operation</span><div>Model swap, several users (<code>-np</code>, context and memory), image update and rollback, vLLM for a many-user NVIDIA image.</div></li>
           <li><span>trust</span><div>A signed boot chain for Secure Boot; the redistribution review.</div></li>
         </ol>
@@ -696,7 +698,7 @@ print(r.choices[0].message.content)</pre></div>
         <details><summary>Do my questions leave the machine?</summary><p>The aiboot server itself sends nothing out. Anyone who can reach it on the network can use it, so set a key. A client with web search sends its search terms out.</p></details>
         <details><summary>Can several people use it at once?</summary><p>They can, but nothing is tuned for it yet: the Ubuntu-based images start the server with one request slot, the Buildroot images with llama-server's default. Settings for several users, and a vLLM image for high throughput on NVIDIA GPUs, are on the roadmap.</p></details>
         <details><summary>What about Macs?</summary><p>Apple-silicon Macs are not booted with this image. The repository's <code>hosts/macos</code> serves the same API as a launchd user service.</p></details>
-        <details><summary>Why can't I download an NVIDIA image?</summary><p>NVIDIA GPUs need NVIDIA's proprietary user-space driver and firmware, and their redistribution terms are not reviewed yet. Until then, build it from the repository.</p></details>
+        <details><summary>Why copy a driver package for NVIDIA?</summary><p>NVIDIA GPUs need NVIDIA's proprietary user-space driver and firmware, whose redistribution terms are not reviewed, so the image does not carry them. Put the package you downloaded from NVIDIA on the stick and aiboot unpacks the files it needs into RAM at boot. It must be exactly version 615.71.09; another version is named on the screen and not used.</p></details>
       </div>
     </div>
   </section>
