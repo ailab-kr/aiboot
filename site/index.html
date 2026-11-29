@@ -424,7 +424,7 @@ print(r.choices[0].message.content)</pre></div>
       <div class="col">
         <p class="eyebrow">상태와 보안</p>
         <h2>쓰기 전에 읽어 주세요</h2>
-        <p>네 이미지 모두 QEMU/KVM에서 시나리오 시험을 통과했습니다(amd 15/15, all 15/15, nvidia 15/15, unified 16/16, 2026-11-28). UEFI 펌웨어로 이미지 파일을 USB처럼 부팅하는 것도 확인했습니다. 아래는 아직 확인하지 않았습니다.</p>
+        <p>네 이미지 모두 QEMU/KVM에서 시나리오 시험을 통과했습니다(amd 15/15, nvidia 15/15, unified 16/16은 2026-11-28, 인텔과 엔비디아 패키지 경로를 넣은 all 16/16은 2026-11-30). UEFI 펌웨어로 이미지 파일을 USB처럼 부팅하는 것도 확인했습니다. 아래는 아직 확인하지 않았습니다.</p>
         <ul class="q">
           <li>실제 PC에서 USB로 부팅하는 것, 실제 랜 카드와 USB 속도</li>
           <li>이미지 안에서 실제 GPU로 추론하는 것(QEMU에서는 CPU로 대신 돌았습니다)</li>
@@ -665,7 +665,7 @@ print(r.choices[0].message.content)</pre></div>
       <div class="col">
         <p class="eyebrow">Status and security</p>
         <h2>Read this before you use it</h2>
-        <p>All four images pass their QEMU/KVM scenario matrix (amd 15/15, all 15/15, nvidia 15/15, unified 16/16, 2026-11-28), and the image files boot as USB sticks under UEFI firmware. Not verified yet:</p>
+        <p>All four images pass their QEMU/KVM scenario matrix (amd 15/15, nvidia 15/15, unified 16/16 on 2026-11-28; all, with Intel and the NVIDIA package path, 16/16 on 2026-11-30), and the image files boot as USB sticks under UEFI firmware. Not verified yet:</p>
         <ul class="q">
           <li>booting a real PC from a stick; real network cards and USB speed</li>
           <li>inference on a real GPU inside the image (in QEMU the server ran on the CPU)</li>
