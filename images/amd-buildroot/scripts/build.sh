@@ -30,7 +30,11 @@ make -C "$BR_SRC" BR2_EXTERNAL="$EXT" O="$BR_OUT" aiboot_amd_defconfig
 MODE=split
 if [ "$AIBOOT_CONFIG" = all ]; then
   cat "$EXT/configs/all.fragment" >> "$BR_OUT/.config"
-  [ -n "${AIBOOT_NV_PARTS:-}" ] || echo "build.sh: AIBOOT_NV_PARTS is not set: the image gets nvidia.ko but no NVIDIA user space" >&2
+  if [ -n "${AIBOOT_NV_PARTS:-}" ]; then
+    echo "build.sh: NVIDIA user space from $AIBOOT_NV_PARTS goes into the image: do not publish it" >&2
+  else
+    echo "build.sh: no NVIDIA user space in the image (read at boot from the driver package on the stick)"
+  fi
 fi
 if [ "${1:-}" = --efi ]; then
   MODE=efi
@@ -41,10 +45,12 @@ make -C "$BR_SRC" O="$BR_OUT" olddefconfig
 # switch between split and efi it says "Rebuilding kernel with initramfs" but keeps the old (empty) path, and the
 # EFI file comes out without the rootfs. Reconfigure the kernel whenever the form changes.
 LAST=$(cat "$BR_OUT/.aiboot-form" 2>/dev/null || true)
-# The same when kernel.fragment changed since the last build (Buildroot does not track fragment edits).
+# The same when a kernel fragment changed since the last build (Buildroot does not track fragment edits).
+FRAG_NEWER=0
+for f in "$EXT"/kernel*.fragment; do [ "$f" -nt "$BR_OUT/.aiboot-form" ] && FRAG_NEWER=1; done
 if [ -d "$BR_OUT/build" ] && ls -d "$BR_OUT"/build/linux-[0-9]* >/dev/null 2>&1 &&
-   { [ "$LAST" != "$MODE" ] || [ "$EXT/kernel.fragment" -nt "$BR_OUT/.aiboot-form" ]; }; then
-  echo "build.sh: form (${LAST:-unknown} -> $MODE) or kernel.fragment changed: reconfiguring the kernel"
+   { [ "$LAST" != "$MODE" ] || [ $FRAG_NEWER = 1 ]; }; then
+  echo "build.sh: form (${LAST:-unknown} -> $MODE) or a kernel fragment changed: reconfiguring the kernel"
   make -C "$BR_SRC" O="$BR_OUT" linux-reconfigure BR2_JLEVEL="${AIBOOT_JOBS:-2}" >/dev/null
 fi
 # Parallel jobs: llama.cpp's Vulkan shader sources need well over 1 GB of RAM per compiler process. With

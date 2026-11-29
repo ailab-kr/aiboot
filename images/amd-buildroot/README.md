@@ -186,14 +186,25 @@ The boot now also:
 
 ## The all-vendor build (`AIBOOT_CONFIG=all`, `./aiboot build all`)
 
-The same image plus NVIDIA (`configs/all.fragment`):
-- NVIDIA's open kernel modules 615.71.09, built from source for this kernel (7.1.13) by the external package
-  `aiboot-nvidia-open`;
-- the NVIDIA Vulkan ICD with its helpers and the GSP firmware, copied from the extracted Ubuntu packages by
-  `post-build.sh`. They need only GLIBC_2.10 symbols, plus libX11 and libXext, which Buildroot builds.
+The same image plus Intel and NVIDIA (`configs/all.fragment`). Everything in it is redistributable:
+- **Intel:** Mesa's ANV Vulkan driver, the i915 and xe kernel drivers built in (`kernel-intel.fragment`) and the
+  i915 and xe firmware (about 32 MB). Building ANV needs host LLVM, libclc and the SPIR-V translator, so the first
+  build of this target takes much longer than `amd`.
+- **NVIDIA:** the open kernel modules 615.71.09, built from source for this kernel (7.1.13) by the external
+  package `aiboot-nvidia-open`, plus libX11, libXext and zstd.
+- **Not in it: NVIDIA's own user space** (the Vulkan ICD and its helpers) and the GSP firmware. Their
+  redistribution terms are not reviewed. The user copies NVIDIA's driver package,
+  `NVIDIA-Linux-x86_64-615.71.09.run` from nvidia.com, unrenamed, next to the model. On an NVIDIA GPU, after the
+  disks are found, `S99llama` unpacks six libraries, the ICD file and four GSP firmware files from it into RAM
+  (`nvuser from=disk ...`; 2.2 s for the 505 MB package on the mini PC, 216 MB in RAM), then loads `nvidia.ko`.
+  Another version is named on the console (`found=`) and not used. Without the package an NVIDIA PC runs on the
+  CPU.
+- `AIBOOT_NV_BAKE=1 ./aiboot build all` copies NVIDIA's user space in from the Ubuntu packages instead
+  (`images/nvidia/fetch_nvidia.sh`), in its own output directory (`output-all-nv`). Never publish that image.
 
-`S99llama` loads `nvidia.ko` on an NVIDIA GPU and picks the NVIDIA or RADV ICD. It also has the `aigpu=` test
-hook.
+`S99llama` picks the NVIDIA, RADV or ANV ICD by the GPU's PCI vendor. It also has the `aigpu=` test hook; the
+`nvidia-run` scenario of `../common/test_matrix.sh` checks the unpacking with a stand-in package (the real
+layout, dummy files). The EFI system partition of a stick image is sized to the EFI file.
 
 Measured on 2026-11-28 (mini PC, QEMU, no GPU):
 - rootfs 139 MB zstd (445 MB unpacked);
@@ -202,7 +213,8 @@ Measured on 2026-11-28 (mini PC, QEMU, no GPU):
   loading (`insmod=nodev`), so the build works on this kernel. The server then falls back to the CPU;
 - boots with 1.5 GB of RAM (1 GB fails); the unified RAM-boot image needs 4 GB.
 
-Intel (ANV) is not in it: Buildroot's Intel Vulkan driver needs a host LLVM build.
+These numbers are from before Intel was added and NVIDIA's user space was moved to the stick. Not verified yet
+for this form: the build, its size and RAM, ANV and the unpacked NVIDIA files on real GPUs.
 
 ## Not verified yet
 

@@ -10,8 +10,10 @@ if [ -d "$FW" ]; then
   find "$FW" -type f ! \( -name 'gc_11_0_1*' -o -name 'psp_13_0_4*' -o -name 'dcn_3_1_4*' \
       -o -name 'sdma_6_0_1*' -o -name 'vcn_4_0_2*' \) -delete
 fi
-# keep rtl_nic too: the mini PC's wired ports are Realtek 2.5GbE (r8169 driver)
-find "$T/lib/firmware" -mindepth 1 -maxdepth 1 ! -name amdgpu ! -name rtl_nic -exec rm -rf {} + 2>/dev/null
+# keep rtl_nic too: the mini PC's wired ports are Realtek 2.5GbE (r8169 driver). i915 and xe (Intel GPUs) are there
+# only in the all-vendor build, which selects them; they are kept whole (about 32 MB).
+find "$T/lib/firmware" -mindepth 1 -maxdepth 1 ! -name amdgpu ! -name rtl_nic ! -name i915 ! -name xe \
+  -exec rm -rf {} + 2>/dev/null
 rm -rf "$T/usr/include" "$T/usr/share/man" "$T/usr/share/doc"
 mkdir -p "$T/models"
 
@@ -31,7 +33,12 @@ if [ -e "$T/lib/modules/nv/nvidia.ko" ] && [ -n "${AIBOOT_NV_PARTS:-}" ]; then
   cp "$NV/lib/firmware/nvidia/$V/gsp_ga10x.bin" "$NV/lib/firmware/nvidia/$V/ucodes_ga10x.bin" "$T/lib/firmware/nvidia/$V/"
   echo "post-build.sh: NVIDIA $V user space and GSP firmware added"
 elif [ -e "$T/lib/modules/nv/nvidia.ko" ]; then
-  echo "post-build.sh: nvidia.ko built but AIBOOT_NV_PARTS not set: no NVIDIA user space in the image" >&2
+  # the image that may be published: S99llama unpacks NVIDIA's user space and firmware at boot from NVIDIA's own
+  # driver package (NVIDIA-Linux-x86_64-<version>.run) that the user copied onto the stick
+  if [ -e "$T/usr/share/vulkan/icd.d/nvidia_icd.json" ]; then
+    echo "post-build.sh: NVIDIA user space from an earlier build is in $T: use a fresh output directory" >&2; exit 1
+  fi
+  echo "post-build.sh: no NVIDIA user space in the image; read from the stick at boot"
 fi
 
 # Evidence collector for hardware boots (docs/hardware-boot-checklist.ko.md).

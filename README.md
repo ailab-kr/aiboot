@@ -88,7 +88,7 @@ appliance:
 | Target | Base | GPU path | Image size (without model) | QEMU start → `/health` | Minimum RAM |
 |---|---|---|---|---|---|
 | `amd` | Buildroot 2026.08.2, Linux 7.1.13 | amdgpu (built in) + Mesa RADV | 18 MB kernel + 22.5 MB rootfs, or one 64 MB EFI file | 2.1–3.4 s | **768 MB** |
-| `all` | same as `amd` | + NVIDIA open modules 615.71.09 **built for this kernel** + NVIDIA Vulkan ICD | 18 MB kernel + 139 MB rootfs | 2.1–8.7 s | **1.5 GB** |
+| `all` | same as `amd` | + Intel (i915/xe + Mesa ANV) + NVIDIA open modules 615.71.09 **built for this kernel**; NVIDIA's Vulkan ICD is read from NVIDIA's driver package on the stick | 18 MB kernel + 139 MB rootfs (before Intel was added) | 2.1–8.7 s | **1.5 GB** |
 | `nvidia` | Ubuntu 26.04 kernel 7.0 (signed), RAM boot | NVIDIA open modules + Vulkan ICD (OpenCuda engine optional) | ≈160 MB zstd + packed model | 4.0–6.4 s | 3 GB |
 | `unified` | Ubuntu 26.04 kernel 7.0, RAM boot | NVIDIA, AMD (RADV) or Intel (ANV), chosen at boot; CPU fallback | ≈260 MB zstd + packed model | 4.2–13.7 s | 4 GB |
 
@@ -99,8 +99,9 @@ RAM-boot images pack it into the initramfs unless a partition provides one.
   API with `llama-server` (Metal) as a launchd user agent.
 - **Which image for which PC?**
   - AMD Radeon (including APUs such as the Radeon 780M): `amd`.
-  - A mixed fleet of AMD and NVIDIA PCs: `all`.
-  - Intel graphics, or a PC whose GPU is not known in advance: `unified`.
+  - AMD, Intel or NVIDIA, or a PC whose GPU is not known in advance: `all` (for NVIDIA, copy NVIDIA's driver
+    package onto the stick; see [the Buildroot README](images/amd-buildroot/README.md)).
+  - The same with NVIDIA's files inside the image, for private use: `unified`, or `AIBOOT_NV_BAKE=1` with `all`.
 
 ## Quick start
 

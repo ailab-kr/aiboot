@@ -89,7 +89,7 @@ PC의 디스크에 아무것도 설치하지 않습니다.
 | 대상 | 기반 | GPU 경로 | 이미지 크기(모델 제외) | QEMU 시작 → `/health` | 최소 RAM |
 |---|---|---|---|---|---|
 | `amd` | Buildroot 2026.08.2, Linux 7.1.13 | amdgpu(내장) + Mesa RADV | 커널 18MB + rootfs 22.5MB, 또는 EFI 파일 하나 64MB | 2.1~3.4초 | **768MB** |
-| `all` | `amd`와 같음 | + 이 커널에 맞춰 **직접 빌드한** 엔비디아 공개 모듈 615.71.09 + 엔비디아 Vulkan ICD | 커널 18MB + rootfs 139MB | 2.1~8.7초 | **1.5GB** |
+| `all` | `amd`와 같음 | + 인텔(i915/xe + Mesa ANV) + 이 커널에 맞춰 **직접 빌드한** 엔비디아 공개 모듈 615.71.09. 엔비디아 Vulkan ICD는 USB에 넣은 엔비디아 드라이버 패키지에서 읽음 | 커널 18MB + rootfs 139MB(인텔 추가 전) | 2.1~8.7초 | **1.5GB** |
 | `nvidia` | Ubuntu 26.04 커널 7.0(서명됨), RAM 부팅 | 엔비디아 공개 모듈 + Vulkan ICD(OpenCuda 엔진은 선택) | zstd 약 160MB + 내장 모델 | 4.0~6.4초 | 3GB |
 | `unified` | Ubuntu 26.04 커널 7.0, RAM 부팅 | 부팅할 때 엔비디아·AMD(RADV)·인텔(ANV) 중 선택, 없으면 CPU | zstd 약 260MB + 내장 모델 | 4.2~13.7초 | 4GB |
 
@@ -100,8 +100,9 @@ PC의 디스크에 아무것도 설치하지 않습니다.
   `llama-server`(Metal)를 launchd 사용자 에이전트로 띄워 같은 API를 제공합니다.
 - **어떤 PC에 어떤 이미지를 쓰나:**
   - AMD Radeon PC(Radeon 780M 같은 내장 그래픽 포함): `amd`
-  - AMD와 엔비디아 PC가 섞여 있으면: `all`
-  - 인텔 그래픽이거나 GPU를 미리 알 수 없으면: `unified`
+  - AMD, 인텔, 엔비디아 중 무엇이든, 또는 GPU를 미리 알 수 없으면: `all`(엔비디아는 엔비디아 드라이버 패키지를 USB에
+    함께 복사. [Buildroot README](images/amd-buildroot/README.md) 참고)
+  - 엔비디아 파일을 이미지 안에 넣은 개인용: `unified`, 또는 `all`에 `AIBOOT_NV_BAKE=1`
 
 ## 빠른 시작
 
