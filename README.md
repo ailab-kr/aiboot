@@ -2,7 +2,7 @@
 
 **Turn a PC on, get a local LLM server.**
 
-**English** · [한국어](README.ko.md)
+**English** · [한국어](README.ko.md) · [Project page](https://ailab-kr.github.io/aiboot/)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Status: research](https://img.shields.io/badge/status-research-orange.svg)
@@ -316,6 +316,7 @@ aiboot is meant for a trusted network. Read this before you boot it anywhere els
 | [`docs/contract.md`](docs/contract.md) | what every target provides: API, port, boot log, settings |
 | [`docs/results/`](docs/results/) | dated measurements and their conditions |
 | [`docs/hardware-boot-checklist.ko.md`](docs/hardware-boot-checklist.ko.md) | first boot on a machine, step by step (Korean) |
+| [`site/`](site/index.html) | the project page (Korean), published to GitHub Pages by `.github/workflows/pages.yml` |
 | [`experiments/llm-asm/`](experiments/llm-asm/README.md) | notes on booting an LLM with no operating system at all |
 
 ## Roadmap

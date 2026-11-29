@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="aiboot: USB로 부팅하면 PC가 로컬 LLM 서버가 되는 작은 부팅 이미지 (연구 단계)">
+<meta property="og:title" content="aiboot">
+<meta property="og:description" content="PC를 켜면, LLM 서버가 됩니다. OpenAI 호환 API, 설치 없음.">
+<title>aiboot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a firmware-setup blue band holds a real boot log as the hero; below, one narrow reading column with a wide table and a download panel. */
+:root {
+  --bg: #f3f5f9;          /* cool paper */
+  --surface: #ffffff;
+  --fg: #141a2b;
+  --muted: #566079;
+  --line: #d8dde8;
+  --band: #16236b;        /* UEFI setup blue */
+  --band-fg: #e8ecfb;
+  --band-dim: #9aa6d6;
+  --accent: #c27a00;      /* POST amber, readable on paper */
+  --accent-band: #ffc24a; /* amber on the blue band */
+  --ok: #1d7a4a;
+  --warn: #a4580a;
+  --code-bg: #eceff6;
+  --display: "Bricolage Grotesque", "IBM Plex Sans KR", system-ui, sans-serif;
+  --body: "IBM Plex Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1220; --surface: #151a2c; --fg: #e6e9f3; --muted: #9ba4bd; --line: #283049;
+  --band: #101a55; --band-fg: #e8ecfb; --band-dim: #8c98cc;
+  --accent: #ffb938; --accent-band: #ffc24a; --ok: #5fd39a; --warn: #f0a35a; --code-bg: #1b2136;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1220; --surface: #151a2c; --fg: #e6e9f3; --muted: #9ba4bd; --line: #283049;
+  --band: #101a55; --band-fg: #e8ecfb; --band-dim: #8c98cc;
+  --accent: #ffb938; --accent-band: #ffc24a; --ok: #5fd39a; --warn: #f0a35a; --code-bg: #1b2136;
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.7; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+code, pre, kbd { font-family: var(--mono); font-size: .88em; }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.col { max-width: 720px; }
+
+/* hero */
+.hero { background: var(--band); color: var(--band-fg); margin-top: calc(-1 * env(safe-area-inset-top, 0px)); padding-top: calc(env(safe-area-inset-top, 0px) + 3.2rem); padding-bottom: 3.4rem; }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 2.5rem; align-items: center; }
+.brand { font-family: var(--mono); font-size: .82rem; letter-spacing: .14em; text-transform: uppercase; color: var(--band-dim); margin: 0 0 .9rem; }
+.hero h1 { font-family: var(--display); font-weight: 800; font-size: clamp(2.6rem, 6vw, 4.2rem); line-height: 1; letter-spacing: -.02em; margin: 0 0 1rem; }
+.hero h1 span { color: var(--accent-band); }
+.lede { font-size: 1.15rem; margin: 0 0 1.4rem; text-wrap: balance; }
+.status { display: inline-flex; gap: .5rem; align-items: center; font-size: .9rem; border: 1px solid var(--band-dim); border-radius: 999px; padding: .3rem .85rem; color: var(--band-fg); }
+.status::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent-band); }
+.cta { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.6rem; }
+.btn { display: inline-flex; align-items: center; gap: .45rem; font: 600 .95rem var(--body); padding: .65rem 1.1rem; border-radius: 6px; text-decoration: none; border: 1px solid transparent; cursor: pointer; }
+.btn-primary { background: var(--accent-band); color: #1a1400; }
+.btn-ghost { border-color: var(--band-dim); color: var(--band-fg); background: transparent; }
+.console { background: #050a24; color: #cfd6f5; border: 1px solid #2a3778; border-radius: 8px; padding: 1rem 1.1rem; font-family: var(--mono); font-size: .8rem; line-height: 1.75; overflow-x: auto; margin: 0; min-width: 0; }
+.console .t { color: #7f8bc4; }
+.console .k { color: var(--accent-band); }
+.console .ok { color: #7ee2a8; }
+.console-cap { font-size: .78rem; color: var(--band-dim); margin: .55rem 0 0; }
+
+/* sections */
+main section { padding-block: 3rem; border-bottom: 1px solid var(--line); }
+main section:last-child { border-bottom: 0; }
+h2 { font-family: var(--display); font-weight: 800; font-size: clamp(1.6rem, 3.4vw, 2.1rem); line-height: 1.15; margin: 0 0 1rem; letter-spacing: -.01em; text-wrap: balance; }
+h3 { font-weight: 600; font-size: 1.05rem; margin: 1.6rem 0 .5rem; }
+.eyebrow { font-family: var(--mono); font-size: .76rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 .5rem; }
+p { margin: 0 0 1rem; }
+.muted { color: var(--muted); }
+
+/* boot sequence */
+.seq { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem; margin: 1.6rem 0 0; padding: 0; list-style: none; counter-reset: s; }
+.seq li { counter-increment: s; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: .8rem .75rem; min-width: 0; }
+.seq li::before { content: counter(s); display: block; font-family: var(--mono); font-size: .75rem; color: var(--accent); margin-bottom: .3rem; }
+.seq b { display: block; font-size: .95rem; }
+.seq span { font-size: .8rem; color: var(--muted); line-height: 1.45; display: block; margin-top: .2rem; }
+
+.points { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem 2rem; margin-top: 1.4rem; }
+.points div { min-width: 0; }
+.points b { display: block; margin-bottom: .2rem; }
+.points p { color: var(--muted); font-size: .95rem; margin: 0; }
+
+/* table */
+.tablebox { overflow-x: auto; margin-top: 1.2rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 640px; }
+th, td { text-align: left; padding: .7rem .85rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td code { background: var(--code-bg); padding: .08rem .35rem; border-radius: 4px; }
+
+/* code blocks */
+.code { position: relative; margin: .8rem 0 1rem; }
+.code pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: .9rem 1rem; padding-right: 4.8rem; overflow-x: auto; margin: 0; line-height: 1.6; }
+.copy { position: absolute; top: .5rem; right: .5rem; font: 600 .75rem var(--body); padding: .3rem .6rem; border-radius: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+
+/* download */
+.dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1.4rem; }
+.dl-card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 1.1rem; display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.dl-card.primary { border-color: var(--accent); }
+.dl-card h3 { margin: 0; }
+.dl-card p { font-size: .9rem; color: var(--muted); margin: 0; flex: 1; }
+.dl-card .btn { align-self: flex-start; background: var(--accent); color: var(--bg); }
+.dl-card .btn.off { background: transparent; color: var(--muted); border-color: var(--line); cursor: default; }
+.pill { display: inline-block; font-size: .72rem; font-weight: 600; padding: .1rem .55rem; border-radius: 999px; border: 1px solid currentColor; }
+.pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); }
+
+.unverified { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: .55rem; }
+.unverified li { padding-left: 1.4rem; position: relative; }
+.unverified li::before { content: "?"; position: absolute; left: 0; top: .05rem; font-family: var(--mono); font-weight: 600; color: var(--warn); }
+
+footer { padding-block: 2rem 3rem; font-size: .85rem; color: var(--muted); }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+
+@media (max-width: 820px) {
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+  .seq { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dl { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .seq { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .points { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .console .line { animation: rise .5s ease-out both; }
+  .console .line:nth-child(2) { animation-delay: .08s } .console .line:nth-child(3) { animation-delay: .16s }
+  .console .line:nth-child(4) { animation-delay: .24s } .console .line:nth-child(5) { animation-delay: .32s }
+  .console .line:nth-child(6) { animation-delay: .40s } .console .line:nth-child(7) { animation-delay: .48s }
+  .console .line:nth-child(8) { animation-delay: .56s } .console .line:nth-child(9) { animation-delay: .64s }
+  @keyframes rise { from { transform: translateY(4px); opacity: .35 } to { transform: none; opacity: 1 } }
+}
+</style>
+
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <p class="brand">ailab-kr / aiboot</p>
+      <h1>PC를 켜면,<br><span>LLM 서버</span>가 됩니다</h1>
+      <p class="lede">USB를 꽂고 전원을 켜면 몇 초 뒤 8080 포트에서 OpenAI 호환 API가 응답합니다. 데스크톱도, 설치도 없습니다. 모델을 서빙하는 일 하나만 합니다.</p>
+      <span class="status">연구 단계 · 실제 PC 부팅은 아직 확인 전</span>
+      <div class="cta">
+        <a class="btn btn-primary" href="#download">소스 받기</a>
+        <a class="btn btn-ghost" href="https://github.com/ailab-kr/aiboot" target="_blank" rel="noopener">GitHub에서 보기</a>
+      </div>
+    </div>
+    <div style="min-width:0">
+<pre class="console" aria-label="aiboot 부팅 로그 예시"><span class="line"><span class="t">[aiboot] 1.15s</span> <span class="k">userspace</span></span>
+<span class="line"><span class="t">[aiboot] 1.15s</span> <span class="k">gpu</span> vendor=amd id=1002:15bf</span>
+<span class="line"><span class="t">[aiboot] 1.16s</span> <span class="k">driver</span> ok=1 render=renderD128 builtin=amdgpu</span>
+<span class="line"><span class="t">[aiboot] 1.29s</span> <span class="k">net</span> ip=192.168.0.23 dhcp=ok if=eth0</span>
+<span class="line"><span class="t">[aiboot] 2.43s</span> <span class="k">settings</span> file=aiboot.txt dev=/dev/sda1</span>
+<span class="line"><span class="t">[aiboot] 2.43s</span> <span class="k">model</span> file=Qwen3-4B-Q4_K_M.gguf from=disk</span>
+<span class="line"><span class="t">[aiboot] 2.64s</span> <span class="k">server</span> engine=vulkan port=8080 auth=file</span>
+<span class="line"><span class="t">[aiboot] 11.7s</span> llama ... offloaded 37/37 layers to GPU</span>
+<span class="line"><span class="t">[aiboot] 11.7s</span> <span class="ok">ready ok=1 after=9s</span></span></pre>
+      <p class="console-cap">부팅 단계마다 화면에 찍히는 줄(예시). 사진 한 장으로 어디까지 됐는지 알 수 있습니다.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="what">
+    <div class="wrap">
+      <div class="col">
+        <p class="eyebrow">무엇인가</p>
+        <h2>모델 서버를 가전제품처럼</h2>
+        <p>지금 로컬 모델을 쓰려면 운영체제, GPU 드라이버, 런타임, 서버를 설치하고 계속 손봐야 합니다. aiboot은 리눅스 커널, GPU 드라이버, 추론 서버(llama.cpp의 <code>llama-server</code>)만 든 작은 부팅 이미지를 만듭니다.</p>
+      </div>
+      <ol class="seq" aria-label="부팅 순서">
+        <li><b>전원</b><span>UEFI가 USB에서 시작</span></li>
+        <li><b>커널</b><span>initramfs를 RAM에 적재</span></li>
+        <li><b>GPU</b><span>amdgpu · nvidia · i915/xe</span></li>
+        <li><b>네트워크</b><span>유선 랜 DHCP</span></li>
+        <li><b>모델</b><span>USB·NVMe의 .gguf</span></li>
+        <li><b>:8080</b><span>OpenAI 호환 API</span></li>
+      </ol>
+      <div class="points">
+        <div><b>설치가 없습니다</b><p>PC 디스크에 아무것도 쓰지 않습니다. USB를 빼면 PC는 원래 그대로입니다.</p></div>
+        <div><b>데이터가 밖으로 나가지 않습니다</b><p>질문과 답이 그 PC 안에서만 오갑니다.</p></div>
+        <div><b>켤 때마다 같은 상태</b><p>시스템은 RAM에서 돌고 부팅마다 이미지에서 새로 만들어집니다. 업데이트는 이미지 교체로 끝납니다.</p></div>
+        <div><b>서빙만 합니다</b><p>검색·도구 같은 에이전트 기능은 이 서버에 붙는 클라이언트가 맡습니다.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="images">
+    <div class="wrap">
+      <div class="col">
+        <p class="eyebrow">이미지</p>
+        <h2>한 저장소, 네 가지 이미지</h2>
+        <p>제조사가 달라도 엔진은 하나입니다. llama.cpp의 Vulkan 백엔드를 AMD(RADV), 인텔(ANV), 엔비디아 Vulkan 드라이버 위에서 씁니다.</p>
+      </div>
+      <div class="tablebox">
+        <table>
+          <thead><tr><th>대상</th><th>기반</th><th>GPU</th><th>크기(모델 제외)</th><th>최소 RAM</th></tr></thead>
+          <tbody>
+            <tr><td><code>amd</code></td><td>Buildroot, Linux 7.1</td><td>AMD (Radeon 780M 같은 내장 GPU 포함)</td><td class="num">약 40 MB</td><td class="num">768 MB</td></tr>
+            <tr><td><code>all</code></td><td>Buildroot</td><td>AMD + 엔비디아 공개 모듈</td><td class="num">약 157 MB</td><td class="num">1.5 GB</td></tr>
+            <tr><td><code>nvidia</code></td><td>Ubuntu 커널, RAM 부팅</td><td>엔비디아</td><td class="num">약 160 MB</td><td class="num">3 GB</td></tr>
+            <tr><td><code>unified</code></td><td>Ubuntu 커널, RAM 부팅</td><td>부팅 때 엔비디아·AMD·인텔·CPU 자동 선택</td><td class="num">약 260 MB</td><td class="num">4 GB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin-top:.8rem;font-size:.88rem">최소 RAM은 Qwen3-0.6B Q8_0 기준. Apple Silicon Mac은 부팅 대신 <code>hosts/macos</code>로 같은 API를 제공합니다.</p>
+    </div>
+  </section>
+
+  <section id="use">
+    <div class="wrap">
+      <div class="col">
+        <p class="eyebrow">사용</p>
+        <h2>어떤 OpenAI 클라이언트로든</h2>
+        <p>부팅 화면의 <code>net</code> 줄에 나온 주소로 접속합니다. 모델 이름은 파일 이름에서 <code>.gguf</code>를 뺀 것입니다.</p>
+        <div class="code"><button class="copy" type="button" id="copy-curl">복사</button><pre id="code-curl">curl http://&lt;PC 주소&gt;:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' -d '{
+  "model": "Qwen3-4B-Q4_K_M",
+  "messages": [{"role": "user", "content": "대한민국의 수도는?"}]
+}'</pre></div>
+        <h3>측정값 (일반 OS에서 측정, 1명 기준)</h3>
+        <div class="tablebox">
+          <table style="min-width:520px">
+            <thead><tr><th>GPU</th><th>모델</th><th>생성 속도</th></tr></thead>
+            <tbody>
+              <tr><td>Radeon 780M, Vulkan</td><td>Qwen3-4B Q4_K_M</td><td class="num">29.0 tok/s (CPU 21.8)</td></tr>
+              <tr><td>Radeon 780M, Vulkan</td><td>Qwen3-8B Q4_K_M</td><td class="num">16.6 tok/s (CPU 11.6)</td></tr>
+              <tr><td>RTX 5070 Ti, Vulkan</td><td>Qwen3-4B Q4_K_M</td><td class="num">약 179 tok/s</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin-top:.8rem;font-size:.88rem">QEMU 시나리오 시험은 네 이미지 모두 통과(amd 15/15, all 15/15, nvidia 15/15, unified 16/16, 2026-11-28).</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="col">
+        <p class="eyebrow">받기</p>
+        <h2>소스를 받아 직접 빌드합니다</h2>
+        <p>KVM이 되는 x86-64 리눅스(Ubuntu 26.04, Windows 11의 WSL2에서 확인)에서 명령 하나로 빌드하고 시험합니다. 빈 폴더에서 처음부터 다시 만드는 데 약 54분 걸렸습니다.</p>
+      </div>
+      <div class="dl">
+        <div class="dl-card primary">
+          <span class="pill ok">바로 받기</span>
+          <h3>소스 코드 (zip)</h3>
+          <p>main 브랜치 전체. 빌드 스크립트, 시험, 문서가 들어 있습니다. Apache-2.0.</p>
+          <a class="btn" href="https://github.com/ailab-kr/aiboot/archive/refs/heads/main.zip" target="_blank" rel="noopener">zip 받기</a>
+        </div>
+        <div class="dl-card">
+          <span class="pill ok">바로 받기</span>
+          <h3>git clone</h3>
+          <p>업데이트를 따라가려면 저장소를 그대로 받습니다.</p>
+          <a class="btn" href="https://github.com/ailab-kr/aiboot" target="_blank" rel="noopener">저장소 열기</a>
+        </div>
+        <div class="dl-card">
+          <span class="pill warn">준비 중</span>
+          <h3>완성 USB 이미지</h3>
+          <p>엔비디아 사용자 공간·펌웨어와 모델의 재배포 조건을 검토한 뒤 제공합니다. 그전에는 직접 빌드하세요.</p>
+          <span class="btn off" aria-disabled="true">아직 없음</span>
+        </div>
+      </div>
+      <div class="col">
+        <h3>빌드와 시험</h3>
+        <div class="code"><button class="copy" type="button" id="copy-build">복사</button><pre id="code-build">git clone https://github.com/ailab-kr/aiboot && cd aiboot
+./aiboot doctor                 # 도구, KVM, RAM, 디스크 확인
+./aiboot build amd              # 또는 all, nvidia, unified
+./aiboot test  amd              # QEMU에서 모든 시나리오 부팅
+./aiboot usb   amd aiboot-amd.img Qwen3-4B-Q4_K_M.gguf
+./aiboot boot-usb aiboot-amd.img   # UEFI로 이미지 파일을 USB처럼 부팅</pre></div>
+        <p class="muted" style="font-size:.9rem"><code>./aiboot usb</code>는 이미지 파일만 만들고 장치에는 쓰지 않습니다. USB에 쓸 때는 Rufus, balenaEtcher 같은 도구로 장치를 두 번 확인하세요. Secure Boot는 꺼야 합니다(이미지가 서명되지 않음).</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="not-yet">
+    <div class="wrap">
+      <div class="col">
+        <p class="eyebrow">아직 확인하지 않은 것</p>
+        <h2>쓰기 전에 읽어 주세요</h2>
+        <p>모든 이미지는 가상 머신(QEMU/KVM)에서 빌드·부팅·시험했습니다. 다음은 아직 확인하지 않았습니다.</p>
+        <ul class="unverified">
+          <li>실제 PC에서 USB로 부팅하는 것</li>
+          <li>이미지 안에서 실제 GPU로 추론하는 것 (QEMU에서는 CPU로 대신 돌았습니다)</li>
+          <li>리눅스에서 엔비디아 Vulkan 드라이버의 동작 (Windows에서만 측정)</li>
+          <li>실제 랜 카드와 USB의 속도</li>
+        </ul>
+        <h3>보안</h3>
+        <p class="muted" style="font-size:.95rem">서버는 모든 네트워크 인터페이스에서 받습니다. 믿을 수 있는 네트워크 밖에서는 API 키(<code>aikey</code>)를 거세요. 키는 콘솔에도, 서버 프로세스 인자에도 나타나지 않습니다.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>aiboot · Apache-2.0 · 빌드한 이미지에는 Linux, Mesa, llama.cpp 등 각자의 라이선스를 가진 소프트웨어가 함께 들어갑니다.</span>
+    <span><a href="https://github.com/ailab-kr/aiboot" target="_blank" rel="noopener">github.com/ailab-kr/aiboot</a></span>
+  </div>
+</footer>
+
+<script>
+function wireCopy(btnId, preId) {
+  var btn = document.getElementById(btnId), pre = document.getElementById(preId);
+  btn.addEventListener('click', function () {
+    var text = pre.innerText;
+    var done = function () { btn.textContent = '복사됨'; setTimeout(function () { btn.textContent = '복사'; }, 1600); };
+    var fallback = function () {
+      var r = document.createRange(); r.selectNodeContents(pre);
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      btn.textContent = '선택됨: Ctrl+C'; setTimeout(function () { btn.textContent = '복사'; }, 2200);
+    };
+    try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
+  });
+}
+wireCopy('copy-curl', 'code-curl');
+wireCopy('copy-build', 'code-build');
+</script>
+</body>
+</html>
