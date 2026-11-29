@@ -6,7 +6,9 @@
 #   ./aiboot test   amd|all|nvidia|unified   boot it in QEMU through every scenario (images/common/test_matrix.sh)
 #   ./aiboot usb    amd|all|nvidia|unified OUT.img [MODEL.gguf]
 #                                            a UEFI stick image FILE (ESP + optional model partition);
-#                                            never writes to a device
+#                                            never writes to a device. amd and all also take MODEL "none":
+#                                            no model, an empty FAT32 partition the user copies a .gguf onto
+#                                            (the form for publishing an image)
 #   ./aiboot boot-usb OUT.img                boot that file as a USB stick under OVMF and check it
 #
 # Everything goes under $AIBOOT_HOME (default ./work): work/amd (Buildroot), work/ram (NVIDIA and unified).
@@ -96,15 +98,21 @@ usb() {
   [ -n "$out" ] || die "usage: aiboot usb $1 OUT.img [MODEL.gguf]"
   [ -e "$out" ] && [ ! -f "$out" ] && die "$out exists and is not a regular file: this command writes files only"
   case "$out" in /dev/*) die "refusing to write to a device ($out): make a file, then copy it by hand" ;; esac
-  [ -z "$model" ] || [ -f "$model" ] || die "no such model file: $model"
+  [ -z "$model" ] || [ "$model" = none ] || [ -f "$model" ] || die "no such model file: $model"
   case $1 in
     amd|all)
       br_env "$1"
       [ "$1" = all ] && { [ -d "$WORK/nv" ] || bash "$ROOT/images/nvidia/fetch_nvidia.sh"; }
       bash "$AMD/build.sh" --efi
-      AIBOOT_MODEL=${model:-$AIBOOT_WORK/models/Qwen3-0.6B-Q8_0.gguf} bash "$AMD/make-disks.sh" efi
-      cp --sparse=always "$AIBOOT_WORK/disks$SFX/efi-disk.img" "$out" ;;
+      if [ "$model" = none ]; then
+        bash "$AMD/make-disks.sh" stick
+        cp --sparse=always "$AIBOOT_WORK/disks$SFX/stick.img" "$out"
+      else
+        AIBOOT_MODEL=${model:-$AIBOOT_WORK/models/Qwen3-0.6B-Q8_0.gguf} bash "$AMD/make-disks.sh" efi
+        cp --sparse=always "$AIBOOT_WORK/disks$SFX/efi-disk.img" "$out"
+      fi ;;
     *)
+      [ "$model" = none ] && die "MODEL none is for the Buildroot images (amd, all)"
       [ -s "$(initrd_of "$1")" ] || build "$1"
       bash "$COM/make_usb.sh" "$(initrd_of "$1")" "$out" "$model" ;;
   esac
