@@ -136,7 +136,10 @@ git clone https://github.com/ailab-kr/aiboot && cd aiboot
 ./aiboot boot-usb aiboot-amd.img                        # UEFI firmware (OVMF) boots the file as a USB stick
 ```
 
-`./aiboot usb` only ever writes a file, and it refuses device paths.
+`./aiboot usb` only ever writes a file, and it refuses device paths. `./aiboot usb amd|all OUT.img none` makes the
+published form: no model, and a FAT32 `AIBOOT` partition that the user copies a model onto from any OS.
+`./aiboot legal amd|all` makes the source bundle to publish with such an image (Buildroot's legal-info, plus the
+sources of the external toolchain's glibc and GCC runtime, Buildroot itself and the aiboot commit).
 
 ### 4. Write it to a stick and boot
 
@@ -219,6 +222,14 @@ Each stage prints one line on the screen and the serial port:
 ```
 
 This example is illustrative: the device ID, the GPU name and the layer count depend on the PC and the model.
+
+In the Buildroot images (`amd`, `all`):
+- the `userspace` line names the aiboot version the image was built from (`version=`);
+- once the server answers, a box gives the address to connect to, the model and whether an API key is required;
+- a `hint` line says what to do when something is missing: no `.gguf` on the stick, no cable or no DHCP answer,
+  NVIDIA's driver package missing or of another version, a GPU that is present but not used;
+- if `llama-server` exits, it is started once more (`server exited ... restart=1`); a second exit is reported
+  and left alone, because a crash that repeats would repeat forever.
 
 Count a run as **"runs on the GPU"** only when all three of these hold:
 1. the `using device Vulkan0` line names the real GPU, not `llvmpipe`;

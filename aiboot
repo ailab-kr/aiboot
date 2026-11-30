@@ -10,6 +10,8 @@
 #                                            no model, an empty FAT32 partition the user copies a .gguf onto
 #                                            (the form for publishing an image)
 #   ./aiboot boot-usb OUT.img                boot that file as a USB stick under OVMF and check it
+#   ./aiboot legal  amd|all                  the source bundle to publish with an image (legal-info + toolchain
+#                                            sources + Buildroot), in work/amd/output*/legal-info
 #
 # Everything goes under $AIBOOT_HOME (default ./work): work/amd (Buildroot), work/ram (NVIDIA and unified).
 # Targets: amd = Buildroot, AMD Radeon (RADV), small; all = the same Buildroot image plus Intel (ANV, i915/xe)
@@ -134,6 +136,7 @@ case $cmd in
   test) test_ "${1:-}" ;;
   usb) usb "$@" ;;
   boot-usb) [ -f "${1:-}" ] || die "usage: aiboot boot-usb OUT.img"; bash "$COM/boot_usb_qemu.sh" "$1" "${2:-6G}" "${3:-8}" ;;
+  legal) case "${1:-}" in amd|all) br_env "$1"; bash "$AMD/legal-info.sh" ;; *) die "usage: aiboot legal amd|all" ;; esac ;;
   help|-h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
   *) die "unknown command: $cmd (try ./aiboot help)" ;;
 esac

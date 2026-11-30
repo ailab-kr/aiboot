@@ -25,7 +25,7 @@ esac
 [ "$(id -u)" = 0 ] && export FORCE_UNSAFE_CONFIGURE=1
 
 chmod +x "$EXT/post-build.sh" "$EXT/overlay/etc/init.d/S99llama"
-export AIBOOT_NV_PARTS   # read by post-build.sh (AIBOOT_CONFIG=all)
+export AIBOOT_NV_PARTS AIBOOT_CONFIG   # read by post-build.sh
 make -C "$BR_SRC" BR2_EXTERNAL="$EXT" O="$BR_OUT" aiboot_amd_defconfig
 MODE=split
 if [ "$AIBOOT_CONFIG" = all ]; then

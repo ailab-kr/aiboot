@@ -41,6 +41,10 @@ elif [ -e "$T/lib/modules/nv/nvidia.ko" ]; then
   echo "post-build.sh: no NVIDIA user space in the image; read from the stick at boot"
 fi
 
+# The aiboot version this image was built from, printed on the userspace line (for reports from the field).
+V=$(git -C "$(dirname "$0")" describe --tags --always --dirty 2>/dev/null || echo unknown)
+echo "$V ${AIBOOT_CONFIG:-amd}" > "$T/etc/aiboot-version"
+
 # Evidence collector for hardware boots (docs/hardware-boot-checklist.ko.md).
 install -m 0755 "$(dirname "$0")/../../../tools/collect.sh" "$T/usr/bin/collect.sh"
 chmod 0755 "$T/usr/libexec/aishell" "$T/etc/init.d/S99llama"
