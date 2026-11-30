@@ -137,7 +137,10 @@ git clone https://github.com/ailab-kr/aiboot && cd aiboot
 ./aiboot boot-usb aiboot-amd.img                        # UEFI 펌웨어(OVMF)가 이 파일을 USB로 부팅
 ```
 
-`./aiboot usb`는 파일만 만들고, 장치 경로를 주면 거부합니다.
+`./aiboot usb`는 파일만 만들고, 장치 경로를 주면 거부합니다. `./aiboot usb amd|all OUT.img none`은 공개용
+형태입니다. 모델 없이 FAT32 `AIBOOT` 파티션을 만들어, 사용자가 어느 OS에서든 모델을 복사합니다.
+`./aiboot legal amd|all`은 그런 이미지와 함께 공개할 소스 묶음을 만듭니다(Buildroot legal-info, 외부 툴체인의
+glibc·GCC 런타임 소스, Buildroot 자체, aiboot 커밋).
 
 ### 4. USB에 쓰고 부팅하기
 
@@ -216,6 +219,14 @@ python3 tools/smoke.py --url http://<PC 주소>:8080 --wait 120 --ko --json
 ```
 
 위는 예시입니다. 장치 번호, GPU 이름, 층 수는 PC와 모델에 따라 다릅니다.
+
+Buildroot 이미지(`amd`, `all`)에서는 다음이 더 나옵니다.
+- `userspace` 줄에 이미지를 만든 aiboot 버전(`version=`)이 찍힙니다.
+- 서버가 응답하면 접속 주소, 모델, API 키가 필요한지를 상자로 보여 줍니다.
+- 무언가 빠졌으면 `hint` 줄이 할 일을 알려 줍니다. USB에 `.gguf`가 없을 때, 케이블이 없거나 DHCP 응답이 없을 때,
+  엔비디아 드라이버 패키지가 없거나 버전이 다를 때, GPU가 있는데 쓰이지 않을 때입니다.
+- `llama-server`가 종료되면 한 번 다시 띄웁니다(`server exited ... restart=1`). 두 번째 종료는 알리기만 하고
+  그대로 둡니다. 반복되는 충돌은 다시 띄워도 계속 반복되기 때문입니다.
 
 아래 세 가지가 모두 맞을 때만 **"GPU로 돈다"**고 판단합니다.
 1. `using device Vulkan0` 줄에 `llvmpipe`가 아닌 실제 GPU 이름이 나온다.
