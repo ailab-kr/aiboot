@@ -114,6 +114,11 @@ nvuser_stage() {
     umount /mnt/nv
   done
   say "nvuser from=$src want=$want${at:+ dev=$at}${other:+ found=$other}"
+  case $src in
+    none) if [ -n "$other" ]; then say "hint $other is another version: this image needs $want (from nvidia.com, unrenamed)"
+          else say "hint for the NVIDIA GPU, copy $want from nvidia.com onto the stick; until then the CPU is used"; fi ;;
+    error) say "hint $want could not be unpacked: copy it again (the download may be incomplete)" ;;
+  esac
 }
 
 net_stage() {
@@ -134,6 +139,10 @@ net_stage() {
   done
   link=$(for i in $IFS_ALL; do [ "$(cat /sys/class/net/$i/carrier 2>/dev/null)" = 1 ] && echo "$i"; done | tr '\n' ',' | sed 's/,$//')
   say "net ip=${ip:-none} dhcp=$([ -n "$ip" ] && echo ok || echo fail)${ifc:+ if=$ifc} ifaces=$(echo $IFS_ALL | tr ' ' ',') link=$link"
+  if [ -z "$ip" ]; then
+    if [ -z "$link" ]; then say "hint no network cable detected: plug one into a wired port (Wi-Fi is not supported)"
+    else say "hint the cable is in ($link) but no address came: the network needs a DHCP server"; fi
+  fi
 }
 
 usb_pending() {  # a USB mass-storage interface without a disk yet
@@ -143,7 +152,7 @@ usb_pending() {  # a USB mass-storage interface without a disk yet
 }
 
 start() {
-  say "userspace"
+  say "userspace version=$(cat /etc/aiboot-version 2>/dev/null || echo unknown)"
   gpu_stage
   # NVIDIA without its user space in the image: the driver package is on a disk, so load the modules (their GSP
   # firmware comes from that package) after the disks are found
@@ -175,7 +184,11 @@ start() {
   done
   [ $NVLATE = 1 ] && { nvuser_stage; driver_stage; }
   M=$(ls /models/*.gguf 2>/dev/null | head -1)
-  [ -z "$M" ] && { say "model file=none"; exit 1; }
+  if [ -z "$M" ]; then
+    say "model file=none"
+    say "hint no .gguf model found: copy one model file onto the stick's AIBOOT drive (see README.txt there)"
+    exit 1
+  fi
   SDEV=; load_settings
   [ -n "$SDEV" ] && say "settings file=aiboot.txt dev=$SDEV words=$(echo $SETTINGS | wc -w)"
   (umask 077; echo "$SETTINGS" > /run/aiboot.args)   # for /usr/libexec/aishell; may hold a key, so 0600
@@ -198,34 +211,81 @@ start() {
     (umask 077; arg aikey > /run/aikey); set -- "$@" --api-key-file /run/aikey; auth=cmdline
   fi
 
-  HOME=/tmp start-stop-daemon -S -b -m -p /run/llama.pid -x /bin/sh -- \
-    -c 'exec "$0" "$@" > '"$LOG"' 2>&1' /usr/bin/llama-server "$@"
-  sleep 0.2
+  # The log is appended to, so that it keeps the first run when the server is restarted.
+  start_server() {
+    HOME=/tmp start-stop-daemon -S -b -m -p /run/llama.pid -x /bin/sh -- \
+      -c 'exec "$0" "$@" >> '"$LOG"' 2>&1' /usr/bin/llama-server "$@"
+    sleep 0.2
+  }
+  : > "$LOG"
+  # Test hook: aitest=exit-once makes the first start fail (an unknown option), to exercise the restart below.
+  if [ "$(arg aitest)" = exit-once ]; then start_server "$@" --aiboot-test-exit; else start_server "$@"; fi
   say "server engine=$engine port=$PORT auth=$auth pid=$(cat /run/llama.pid 2>/dev/null) log=$LOG"
 
   # Copy the lines that prove (or disprove) GPU use to the console once the
   # model is loaded, so that a photo of the screen is enough. With
   # aicollect=1, also print collect.sh's report (waiting at most 60 s).
+  # If the server exits, it is started again once per boot; a second exit is
+  # reported and left alone (a crash that repeats would repeat forever).
   # The subshell ignores SIGHUP: rcS's session ends when this script returns.
   (
     trap '' HUP
     max=300; [ "$(arg aicollect)" = 1 ] && max=60
     # Ask the server itself rather than matching a log message (the wording changes between llama.cpp versions).
     healthy() { wget -q -T 2 -O - "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q ok; }
-    n=0; pid=$(cat /run/llama.pid 2>/dev/null)
-    while [ $n -lt $max ] && kill -0 "$pid" 2>/dev/null && ! healthy; do
-      sleep 1; n=$((n + 1))
-    done
+    wait_ready() {
+      n=0; pid=$(cat /run/llama.pid 2>/dev/null)
+      while [ $n -lt $max ] && kill -0 "$pid" 2>/dev/null && ! healthy; do sleep 1; n=$((n + 1)); done
+    }
+    restarts=0
+    restart() {  # $1: when it exited; the rest: the server's arguments
+      w=$1; shift
+      if [ $restarts -ge 1 ]; then
+        say "server exited $w again: not restarted (log $LOG; aishell=1 gives a shell to read it)"; return 1
+      fi
+      restarts=1
+      tail -3 "$LOG" | while IFS= read -r l; do say "llama $l"; done
+      say "server exited $w restart=1"
+      start_server "$@"; wait_ready
+    }
+    wait_ready
+    if ! healthy && ! kill -0 "$pid" 2>/dev/null; then restart "before ready" "$@"; fi
     echo > /dev/console   # the serial getty's "login:" prompt has no newline
     grep -aE 'common_param:   - |model buffer size|ggml_vulkan: [0-9]+ =|ggml_vulkan: Found|no usable GPU|no devices found|offloaded [0-9]+/[0-9]+ layers|using device|error|failed' "$LOG" \
-      | grep -vE 'buffer size = +0\.[0-9]+ MiB' | head -12 | while IFS= read -r l; do say "llama $l"; done
-    say "ready $(healthy && echo ok=1 || echo ok=0) after=${n}s"
+      | grep -vE 'buffer size = +0\.[0-9]+ MiB|aiboot-test-exit' | head -12 | while IFS= read -r l; do say "llama $l"; done
+    ok=0; healthy && ok=1
+    say "ready ok=$ok after=${n}s"
+    [ $ok = 1 ] && summary
     if [ "$(arg aicollect)" = 1 ]; then
       say "collect begin"
       /usr/bin/collect.sh "$LOG" > /dev/console 2>&1
       say "collect end"
     fi
+    # watch the server for the rest of the boot
+    while :; do
+      while kill -0 "$pid" 2>/dev/null; do sleep 5; done
+      restart "while serving" "$@" || break
+      ok=0; healthy && ok=1; say "ready ok=$ok after=${n}s restarted=1"; [ $ok = 1 ] && summary
+    done
   ) < /dev/null > /dev/null 2>&1 &
+}
+
+# What to read off the screen once the server answers, and what to do when the GPU is not used.
+summary() {
+  if [ "$vendor" != none ] && [ "$vendor" != other ] && [ "$engine" != cpu ] && grep -aqE 'no usable GPU|no devices found' "$LOG"; then
+    case $vendor in
+      nvidia) say "hint the NVIDIA GPU is not used: $(if [ ! -e $ICD/nvidia_icd.json ]; then echo "copy NVIDIA-Linux-x86_64-$(cat /lib/modules/nv/version 2>/dev/null).run onto the stick"; else echo "nvidia.ko did not load (see the driver line)"; fi)" ;;
+      *) say "hint the $vendor GPU is not used (see the driver line); the server runs on the CPU" ;;
+    esac
+  fi
+  {
+    echo "  ------------------------------------------------------------"
+    if [ -n "$ip" ]; then echo "  aiboot is ready:  http://$ip:$PORT/v1"; else echo "  aiboot is ready, but has no network address"; fi
+    echo "  model: $name"
+    if [ "$auth" = none ]; then echo "  API key: none - anyone on this network can use it (aikey= in aiboot.txt)"
+    else echo "  API key: required"; fi
+    echo "  ------------------------------------------------------------"
+  } > /dev/console
 }
 
 case "$1" in

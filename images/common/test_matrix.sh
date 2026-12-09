@@ -26,6 +26,7 @@
 #   foreign-disk  an ext4 disk without a .gguf (like the Windows disk of the same PC): ignored
 #   nic-e1000e, nic-igb  Intel NICs instead of virtio-net: driver modules and DHCP on a real driver
 #   settings-file  a FAT disk with aiboot.txt ("aicollect=1 aictx=2048"): settings without kernel arguments
+#   restart     aitest=exit-once (Buildroot images): the first server start fails, S99llama starts it once more
 #   nvidia-run  (an image with nvidia.ko but without NVIDIA's user space) aigpu=nvidia and a FAT disk holding a
 #               stand-in for NVIDIA's driver package (same makeself + tar.zst layout, dummy files): the package is
 #               found and unpacked, then nvidia.ko refuses as above. Real NVIDIA files are never used here.
@@ -62,6 +63,7 @@ foreign-disk|-drive file=@EMPTY@,if=virtio,format=raw,readonly=on||-|pass|model 
 nic-e1000e|@NIC=e1000e@||-|pass|net ip=10.0.2.15 dhcp=ok if=eth0;ready ok=1
 nic-igb|@NIC=igb@||-|pass|net ip=10.0.2.15 dhcp=ok if=eth0;ready ok=1
 settings-file|-drive file=@FATCFG@,if=virtio,format=raw,readonly=on||-|pass|settings file=aiboot.txt;collect end;ready ok=1
+restart||aitest=exit-once|-|pass|server exited before ready restart=1;ready ok=1
 nvidia-run|-drive file=@NVRUNDISK@,if=virtio,format=raw,readonly=on|aigpu=nvidia|-|pass|nvuser from=disk want=NVIDIA-Linux-x86_64-@NVV@\.run;driver ok=0 loaded=none insmod=nodev;ready ok=1
 EOF
 )
@@ -104,6 +106,8 @@ while IFS='|' read -r name qx kargs key want pats; do
   [ -z "$name" ] && continue
   [ "$name" = lavapipe ] && [ $LVP = 0 ] && { echo "| $name | - | - | | | | no lvp_icd in this image | skipped |"; continue; }
   case $name in intel|nvidia) [ $HOOK = 0 ] && { echo "| $name | - | - | | | | no aigpu= hook in this image | skipped |"; continue; } ;; esac
+  [ "$name" = restart ] && case "$INITS" in *exit-once*) false ;; *) true ;; esac &&
+    { echo "| $name | - | - | | | | no aitest= hook in this image | skipped |"; continue; }
   [ "$name" = nvidia-run ] && [ $NVRUN = 0 ] && { echo "| $name | - | - | | | | NVIDIA user space in the image, or no nvidia.ko | skipped |"; continue; }
   # an image without a packed model gets the model disk in every scenario that does not bring its own disk
   if [ $PACKED = 0 ]; then
